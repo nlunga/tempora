@@ -20,6 +20,9 @@ local development.
 |---|---|---|
 | `TEMPORA_API_PUBLIC_ADDR` | `:8080` | Public API listener (proxied by Caddy under `/api`). |
 | `TEMPORA_API_INTERNAL_ADDR` | `:8081` | Internal API listener (never published). |
+| `TEMPORA_API_PREVIEW_ADDR` | `:8082` | Email preview listener, proxied by Caddy only for the preview site. Started only when `TEMPORA_PREVIEW_ORIGIN` is set. |
+| `TEMPORA_PREVIEW_ORIGIN` | — | Origin of the isolated email preview site as browsers see it (e.g. `https://tempora-view.example.net`). Empty disables HTML previews. Also used by Caddy for the app's `frame-src`. |
+| `TEMPORA_APP_ORIGIN` | — | Origin of the application (e.g. `https://tempora.example.com`); the only site allowed to frame previews. Required with `TEMPORA_PREVIEW_ORIGIN`, and must be a different host. |
 | `TEMPORA_API_DATA_DIR` | `./data/api` (`/data` in Docker) | Data directory. |
 | `TEMPORA_API_DB_PATH` | `$TEMPORA_API_DATA_DIR/tempora.db` | Core SQLite database. |
 | `TEMPORA_API_ATTACHMENT_DIR` | `$TEMPORA_API_DATA_DIR/attachments` | Stored attachment files (named by random keys, never by user input). |
@@ -110,6 +113,8 @@ this from one `.env` entry each.
 | `TEMPORA_IMAGE_PREFIX` | `tempora` | Image repository prefix. |
 | `TEMPORA_ABUSE_EMAIL` | — | Public contact address shown on the privacy, terms and abuse pages. Baked into the frontend at build time (rebuild the `web` image after changing it). Until it is set, those pages say that no contact address has been published. |
 | `TEMPORA_SITE_ADDRESS` | `:8080` | Public hostname for automatic HTTPS, or `:8080` for local HTTP. |
+| `TEMPORA_PREVIEW_SITE_ADDRESS` | `:8090` | Caddy site address for the preview origin: its hostname (automatic HTTPS) or `:8090` for local HTTP. |
+| `TEMPORA_PREVIEW_PORT` | `8090` | Host port for the local plain-HTTP preview site. |
 | `TEMPORA_HTTP_PORT` / `TEMPORA_HTTPS_PORT` | `80` / `443` | Host ports for the web container. |
 | `TEMPORA_SMTP_PORT` | `25` | Host port for SMTP. |
 | `TEMPORA_SECRETS_DIR` | `./secrets` | Directory containing secret files. |

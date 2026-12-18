@@ -68,12 +68,27 @@ The web app keeps no connection open for inactive users: the stream is closed
 when the tab has been hidden for 30 s or the device goes offline, and it
 resyncs when the tab is visible again.
 
-## HTML-only messages
+## HTML messages
 
-Until the isolated preview (Phase 7) exists, `GET /messages/{id}` converts an
-HTML-only body to plain text server-side (scripts, styles and images dropped;
-links kept as `text <url>` for http(s) and mailto only) and sets
+`GET /messages/{id}` never returns HTML. For a message without a plain-text
+part it converts the HTML to text server-side (scripts, styles and images
+dropped; links kept as `text <url>` for http(s) and mailto only) and sets
 `text_from_html: true`.
+
+To show the HTML, request a single-use preview link and frame it with the
+returned sandbox:
+
+```sh
+curl -s -b jar -H "$H" -X POST $B/messages/<messageId>/preview \
+  -H 'Content-Type: application/json' -d '{"remote_images": false}'
+# {"data":{"url":"https://preview.example/v/…","expires_at":"…",
+#          "sandbox":"allow-popups allow-popups-to-escape-sandbox","remote_images":false}}
+```
+
+The URL opens once and expires within 60 seconds. `409 no_html` means the
+message has no HTML version, and `503 preview_unavailable` means the server
+has no preview origin configured. See
+[EMAIL_PREVIEW_SECURITY.md](EMAIL_PREVIEW_SECURITY.md).
 
 ## Error codes
 
@@ -82,14 +97,14 @@ links kept as `text <url>` for http(s) and mailto only) and sets
 | 400 | `invalid_parameter`, `invalid_json` | Malformed input |
 | 403 | `csrf_rejected` | Missing `X-Tempora-Request` header or cross-origin request |
 | 404 | `mailbox_not_found`, `message_not_found`, `attachment_not_found`, `not_found` | Unknown **or unauthorized** (indistinguishable by design) |
-| 409 | `mailbox_limit_reached`, `extension_limit` | Per-client mailbox limit; lifetime cannot be extended |
+| 409 | `mailbox_limit_reached`, `extension_limit`, `no_html` | Per-client mailbox limit; lifetime cannot be extended |
 | 410 | `mailbox_expired` | Mailbox expired (only shown to the credential holder) |
 | 413 | `body_too_large` | Body over 16 KiB |
 | 415 | `unsupported_media_type` | Body is not `application/json` |
 | 422 | `domain_unavailable` | Requested domain cannot be used |
 | 429 | `rate_limited` | See `Retry-After` |
 | 500 | `internal_error` | Unexpected error (details are logged with `request_id`) |
-| 503 | `generation_disabled`, `no_domain_available` | Creation temporarily unavailable |
+| 503 | `generation_disabled`, `no_domain_available`, `preview_unavailable` | Creation temporarily unavailable |
 
 The internal API (email engine → core backend) is documented in
 [ARCHITECTURE.md](ARCHITECTURE.md#internal-communication).

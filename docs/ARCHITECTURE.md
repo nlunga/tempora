@@ -236,10 +236,14 @@ sequenceDiagram
   2 minutes. Hidden tabs disconnect after 30 s, offline devices disconnect
   immediately, and both resync when they return.
 
-## Preview isolation *(planned — Phase 7)*
+## Preview isolation (implemented in Phase 7)
 
-Email HTML is sanitised server-side and served from a **separate registrable
-domain** that receives no cookies, using one-time, 60-second, single-message
-tickets; rendered in a sandboxed iframe without `allow-scripts` or
-`allow-same-origin`, under a `default-src 'none'` CSP. Plain text is the
-default view; remote images are off until the user opts in.
+Email HTML is sanitised server-side and served from a **separate origin**
+(a different host; a separate registrable domain is recommended) that never
+receives cookies. Access uses single-use tickets scoped to one message, valid
+for 60 seconds. The document is rendered in an iframe sandboxed without
+`allow-scripts` or `allow-same-origin`, under a `default-src 'none'` CSP that
+also carries the `sandbox` directive. Plain text is the default view, and
+remote images stay off until the user opts in. The API serves previews on a
+dedicated listener (`:8082`) that shares no routes with the public or internal
+APIs. Full details are in [EMAIL_PREVIEW_SECURITY.md](EMAIL_PREVIEW_SECURITY.md).

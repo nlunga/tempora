@@ -4,10 +4,10 @@ Tempora is a privacy-first disposable email platform: visit the site, get an
 instant temporary address, and receive genuine email in a live inbox that
 expires automatically.
 
-> **Status: under active development (Phase 6 of 13 complete).**
-> The secure mailbox API, real email reception and the public web app (live
-> inbox, message viewer, legal pages) are in place. Isolated HTML previews,
-> administration and production deployment are still to come. See
+> **Status: under active development (Phase 7 of 13 complete).**
+> The secure mailbox API, real email reception, the public web app and
+> isolated HTML email previews are in place. Administration, hardening and
+> production deployment are still to come. See
 > [CHECKLIST.md](CHECKLIST.md) for exactly what is implemented and verified.
 
 ## Architecture at a glance
@@ -67,6 +67,7 @@ CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 | [API_REFERENCE.md](docs/API_REFERENCE.md) | Public API (spec: [api/openapi.yaml](api/openapi.yaml)) |
 | [DATABASE.md](docs/DATABASE.md) | Schema, indexes, retention |
 | [EMAIL_PIPELINE.md](docs/EMAIL_PIPELINE.md) | Receiving mail: guarantees, limits, queue operations, recovery |
+| [EMAIL_PREVIEW_SECURITY.md](docs/EMAIL_PREVIEW_SECURITY.md) | HTML email isolation: preview origin, tickets, sanitiser, CSP, sandbox |
 | [DOMAINS.md](docs/DOMAINS.md) | Managing receiving domains, rotation, health |
 | [DNS_SETUP.md](docs/DNS_SETUP.md) | DNS records per domain; inbound vs outbound requirements |
 | [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Every configuration option |
