@@ -42,7 +42,7 @@ function overview(): Overview {
       queue: { jobs: { queued: 2, processing: 0, retry: 1, failed: 1 }, oldest_pending_age_seconds: 90,
         recent_failures: [{ job_id: 'job1', state: 'failed', attempts: 8, last_error: 'internal api returned 422 (invalid_message)', updated_at: now }] },
       smtp: { configured: true, checked: true, up: true, last_error: '' },
-      traffic: { recipient_checks: { accepted: count(40), unknown_recipient: count(9), unknown_domain: count(1) }, deliveries: { delivered: count(38) },
+      traffic: { recipient_checks: { accepted: count(40), unknown_recipient: count(9) }, deliveries: { delivered: count(38) },
         delivery_latency_p95_seconds: 1 },
     },
     traffic: { requests: { '2xx': count(100) }, requests_last_5m: 50, error_rate_percent: 0, latency_p50_ms: 5, latency_p95_ms: 25,
@@ -162,7 +162,7 @@ describe('admin console', () => {
     expect(alerts.textContent).toContain('1 messages failed permanently')
     expect(screen.getByText('Active mailboxes').nextSibling?.textContent).toContain('12')
     expect(screen.getByText('SMTP accepting connections')).toBeTruthy()
-    expect(screen.getByText('Recipients rejected (1 h)').nextSibling?.textContent).toContain('10')
+    expect(screen.getByText('Unknown recipients (1 h)').nextSibling?.textContent).toContain('9')
     // The CSRF header is sent on sign-in; the password never appears in a URL.
     const login = fake.calls.find((c) => c.method === 'POST' && c.path === '/admin/session')!
     expect(login.headers['X-Tempora-Request']).toBe('1')

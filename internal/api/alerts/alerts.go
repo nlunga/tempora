@@ -111,7 +111,7 @@ func (e *Engine) rules(o monitor.Overview) []finding {
 			add("queue.failed", Warning, "%d messages failed permanently and need attention (tempora-mailer queue list --state=failed).", n)
 		}
 		r := m.Traffic.Recipients
-		rejected := r["unknown_recipient"].LastHour + r["unknown_domain"].LastHour
+		rejected := r["unknown_recipient"].LastHour
 		if total := rejected + r["accepted"].LastHour; total >= 50 && rejected*100 >= uint64(e.th.SMTPRejectRatio)*total { //nolint:gosec // G115: positive threshold
 			add("smtp.rejections", Warning, "%d of %d recipient checks in the last hour were rejected (possible address harvesting or spam run).",
 				rejected, total)

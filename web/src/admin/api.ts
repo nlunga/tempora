@@ -88,6 +88,7 @@ export interface Overview {
     smtp: { configured: boolean; checked: boolean; up: boolean; last_error: string; greeting_ms?: number }
     traffic: {
       recipient_checks?: Record<string, Count>
+      domain_lookups?: Record<string, Count>
       lmtp?: Record<string, Count>
       deliveries?: Record<string, Count>
       size_rejections?: Count

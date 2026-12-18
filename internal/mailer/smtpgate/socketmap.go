@@ -70,14 +70,15 @@ func (h *SocketmapHandler) Lookup(ctx context.Context, request string) string {
 	case MapDomains:
 		d, found, err := h.Resolver.Domain(ctx, key)
 		if err != nil {
-			h.Stats.Recipient(stats.LookupError)
+			h.Stats.DomainLookup(stats.DomainError)
 			h.Logger.Warn("domain lookup failed", "error", err)
 			return "TEMP domain lookup unavailable"
 		}
 		if !found {
-			h.Stats.Recipient(stats.DomainUnknown)
+			h.Stats.DomainLookup(stats.DomainNotOurs)
 			return "NOTFOUND "
 		}
+		h.Stats.DomainLookup(stats.DomainReceiving)
 		return "OK " + d.Name
 	case MapRecipients:
 		// Postfix also asks for "@domain" (catch-all); there is none.

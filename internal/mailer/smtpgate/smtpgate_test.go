@@ -234,6 +234,7 @@ func TestGateCountsOutcomes(t *testing.T) {
 	sm.Lookup(ctx, "recipients box@alpha.test")
 	sm.Lookup(ctx, "recipients nobody@alpha.test")
 	sm.Lookup(ctx, "domains other.test")
+	sm.Lookup(ctx, "domains alpha.test")
 	sm.Lookup(ctx, "recipients @alpha.test") // catch-all probe: not a recipient check
 	api.down = true
 	sm.Lookup(ctx, "recipients new@alpha.test")
@@ -244,11 +245,16 @@ func TestGateCountsOutcomes(t *testing.T) {
 
 	snap := st.Snapshot()
 	for result, want := range map[string]uint64{
-		stats.RecipientAccepted: 1, stats.RecipientUnknown: 1, stats.DomainUnknown: 1, stats.LookupError: 1,
+		stats.RecipientAccepted: 1, stats.RecipientUnknown: 1, stats.LookupError: 1,
 	} {
 		if got := snap.Recipients[result].Total; got != want {
 			t.Errorf("%s = %d, want %d", result, got, want)
 		}
+	}
+	// Domain-table misses are not recipient rejections (Postfix also looks
+	// up sender domains), so they are counted on their own.
+	if snap.DomainLookups[stats.DomainNotOurs].Total != 1 || snap.DomainLookups[stats.DomainReceiving].Total != 1 {
+		t.Errorf("domain lookups = %+v", snap.DomainLookups)
 	}
 	if snap.SizeRejections.Total != 1 {
 		t.Errorf("size rejections = %d", snap.SizeRejections.Total)

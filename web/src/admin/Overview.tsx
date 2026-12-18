@@ -61,9 +61,9 @@ function MailFlow({ m }: { m: OverviewData['mailer'] }) {
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <Stat label="Recipients accepted (1 h)" value={hour(r.accepted)} hint={`${total(r.accepted)} since start`} />
         <Stat
-          label="Recipients rejected (1 h)"
-          value={hour(r.unknown_recipient) + hour(r.unknown_domain)}
-          hint={`${hour(r.unknown_recipient)} unknown address · ${hour(r.unknown_domain)} unknown domain`}
+          label="Unknown recipients (1 h)"
+          value={hour(r.unknown_recipient)}
+          hint={`${total(r.unknown_recipient)} since start; rejected with 550`}
         />
         <Stat label="Delivered (1 h)" value={hour(d.delivered)} hint={p95 != null ? `p95 ${p95}s to store` : 'no deliveries yet'} />
         <Stat

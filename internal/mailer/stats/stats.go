@@ -5,7 +5,10 @@
 //
 // Postfix does not report SMTP connections to the mailer, so "SMTP
 // activity" here is what Postfix asks of us: one recipient check per RCPT
-// TO and one policy request per protocol stage. Methods on a nil *Stats
+// TO and one policy request per protocol stage. Domain-table lookups are
+// counted separately: Postfix consults that table to classify every
+// address it handles (senders included), so a miss there is not a
+// rejected recipient. Methods on a nil *Stats
 // are no-ops, so components work without instrumentation in tests.
 package stats
 
@@ -19,8 +22,14 @@ import (
 const (
 	RecipientAccepted = "accepted"
 	RecipientUnknown  = "unknown_recipient"
-	DomainUnknown     = "unknown_domain"
 	LookupError       = "lookup_error"
+)
+
+// Domain-table lookup results.
+const (
+	DomainReceiving = "receiving"
+	DomainNotOurs   = "not_ours"
+	DomainError     = "error"
 )
 
 // LMTP intake results.
@@ -42,6 +51,7 @@ const (
 // Stats holds the mailer's counters.
 type Stats struct {
 	recipients map[string]*metrics.Window
+	domains    map[string]*metrics.Window
 	lmtp       map[string]*metrics.Window
 	deliveries map[string]*metrics.Window
 	sizeReject *metrics.Window
@@ -50,9 +60,15 @@ type Stats struct {
 
 // New registers the mailer metrics in reg.
 func New(reg *metrics.Registry) *Stats {
-	s := &Stats{recipients: map[string]*metrics.Window{}, lmtp: map[string]*metrics.Window{}, deliveries: map[string]*metrics.Window{}}
-	for _, r := range []string{RecipientAccepted, RecipientUnknown, DomainUnknown, LookupError} {
+	s := &Stats{
+		recipients: map[string]*metrics.Window{}, domains: map[string]*metrics.Window{},
+		lmtp: map[string]*metrics.Window{}, deliveries: map[string]*metrics.Window{},
+	}
+	for _, r := range []string{RecipientAccepted, RecipientUnknown, LookupError} {
 		s.recipients[r] = reg.NewWindow("tempora_mailer_recipient_checks_"+r+"_total", "Recipient checks answered for Postfix: "+r+".")
+	}
+	for _, r := range []string{DomainReceiving, DomainNotOurs, DomainError} {
+		s.domains[r] = reg.NewWindow("tempora_mailer_domain_lookups_"+r+"_total", "Domain-table lookups answered for Postfix (any address, not only recipients): "+r+".")
 	}
 	for _, r := range []string{LMTPAccepted, LMTPTooLarge, LMTPQueueFull, LMTPError} {
 		s.lmtp[r] = reg.NewWindow("tempora_mailer_lmtp_messages_"+r+"_total", "Messages offered over LMTP: "+r+".")
@@ -68,7 +84,7 @@ func New(reg *metrics.Registry) *Stats {
 
 // WithClock overrides the time source of the windows (tests).
 func (s *Stats) WithClock(now func() time.Time) *Stats {
-	for _, m := range []map[string]*metrics.Window{s.recipients, s.lmtp, s.deliveries} {
+	for _, m := range []map[string]*metrics.Window{s.recipients, s.domains, s.lmtp, s.deliveries} {
 		for _, w := range m {
 			w.WithClock(now)
 		}
@@ -87,6 +103,13 @@ func inc(m map[string]*metrics.Window, key string) {
 func (s *Stats) Recipient(result string) {
 	if s != nil {
 		inc(s.recipients, result)
+	}
+}
+
+// DomainLookup records a domain-table lookup result.
+func (s *Stats) DomainLookup(result string) {
+	if s != nil {
+		inc(s.domains, result)
 	}
 }
 
@@ -125,6 +148,7 @@ type Count struct {
 // Snapshot is the summary included in the status endpoint.
 type Snapshot struct {
 	Recipients     map[string]Count `json:"recipient_checks"`
+	DomainLookups  map[string]Count `json:"domain_lookups"`
 	LMTP           map[string]Count `json:"lmtp"`
 	Deliveries     map[string]Count `json:"deliveries"`
 	SizeRejections Count            `json:"size_rejections"`
@@ -156,7 +180,7 @@ func quantile(h *metrics.Histogram, q float64) *float64 {
 // Snapshot summarises the counters.
 func (s *Stats) Snapshot() Snapshot {
 	return Snapshot{
-		Recipients: counts(s.recipients), LMTP: counts(s.lmtp), Deliveries: counts(s.deliveries),
+		Recipients: counts(s.recipients), DomainLookups: counts(s.domains), LMTP: counts(s.lmtp), Deliveries: counts(s.deliveries),
 		SizeRejections: Count{Total: s.sizeReject.Total(), LastHour: s.sizeReject.Last(time.Hour)},
 		LatencyP50:     quantile(s.latency, 0.5), LatencyP95: quantile(s.latency, 0.95),
 	}

@@ -44,6 +44,7 @@ type MailerStatus struct {
 	} `json:"smtp"`
 	Traffic struct {
 		Recipients     map[string]Count `json:"recipient_checks"`
+		DomainLookups  map[string]Count `json:"domain_lookups"`
 		LMTP           map[string]Count `json:"lmtp"`
 		Deliveries     map[string]Count `json:"deliveries"`
 		SizeRejections Count            `json:"size_rejections"`
