@@ -66,6 +66,12 @@ Domain options:
 Every command accepts --actor=name (recorded in the audit log; default "cli").
 Strategies: ` + "least_recently_used, weighted_random, preferred"
 
+// Commands are the top-level commands Run accepts.
+var Commands = []string{"domains", "audit", "admin", "mailboxes", "backup"}
+
+// IsCommand reports whether name is one of Commands.
+func IsCommand(name string) bool { return slices.Contains(Commands, name) }
+
 // CLI runs admin commands against the services.
 type CLI struct {
 	svc *api.Services

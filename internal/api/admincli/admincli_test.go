@@ -12,13 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nlunga/tempora/internal/api/backup"
-
-	"github.com/nlunga/tempora/internal/api/admin"
-
 	"github.com/nlunga/tempora/internal/api"
+	"github.com/nlunga/tempora/internal/api/admin"
 	"github.com/nlunga/tempora/internal/api/apitest"
 	"github.com/nlunga/tempora/internal/api/audit"
+	"github.com/nlunga/tempora/internal/api/backup"
 	"github.com/nlunga/tempora/internal/api/domain"
 	"github.com/nlunga/tempora/internal/api/domainhealth"
 )
@@ -176,6 +174,19 @@ func TestUsageErrors(t *testing.T) {
 		if err := h.fail(t, args...); !errors.Is(err, ErrUsage) {
 			t.Errorf("%v: err = %v, want usage error", args, err)
 		}
+	}
+	// Every advertised command is dispatched (cmd/tempora-api gates on Commands).
+	for _, cmd := range Commands {
+		err := h.fail(t, cmd, "no-such-subcommand")
+		if !errors.Is(err, ErrUsage) || strings.Contains(err.Error(), "unknown command "+cmd) {
+			t.Errorf("%s: err = %v, want a usage error from the command itself", cmd, err)
+		}
+		if !IsCommand(cmd) {
+			t.Errorf("IsCommand(%q) = false", cmd)
+		}
+	}
+	if IsCommand("serve") {
+		t.Error("serve is not an admin command")
 	}
 	if err := h.fail(t, "domains", "show", "missing.test"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("err = %v", err)

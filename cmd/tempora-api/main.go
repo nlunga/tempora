@@ -51,9 +51,11 @@ func run(cmd string) error {
 	case "help", "-h", "--help":
 		fmt.Println("Usage: tempora-api [serve|migrate|healthcheck|version]\n\n" + admincli.Usage)
 		return nil
-	case "serve", "migrate", "domains", "audit":
+	case "serve", "migrate":
 	default:
-		return fmt.Errorf("unknown command %q", cmd)
+		if !admincli.IsCommand(cmd) {
+			return fmt.Errorf("unknown command %q", cmd)
+		}
 	}
 
 	cfg, err := api.LoadConfig(config.New())
@@ -64,14 +66,14 @@ func run(cmd string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	switch cmd {
-	case "migrate":
+	if cmd == "migrate" {
 		db, err := api.OpenDatabase(ctx, cfg, logger)
 		if err != nil {
 			return err
 		}
 		return db.Close()
-	case "domains", "audit", "admin", "mailboxes", "backup":
+	}
+	if admincli.IsCommand(cmd) {
 		// Admin commands log only warnings so their output stays readable.
 		quiet := logging.New(os.Stderr, "tempora-api", "text", "warn")
 		db, err := api.OpenDatabase(ctx, cfg, quiet)
