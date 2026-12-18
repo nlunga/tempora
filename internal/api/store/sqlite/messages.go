@@ -220,7 +220,8 @@ func (s *Store) InsertMessage(ctx context.Context, m message.New) (string, bool,
 			INSERT INTO email_messages (id, address_id, ingest_key, from_address, from_name, to_address,
 				subject, snippet, text_body, html_body, message_id_header, sent_at, received_at, size_bytes)
 			SELECT ?, a.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-			FROM temporary_addresses a WHERE a.id = ? AND a.status = 'active' AND a.expires_at > ?`,
+			FROM temporary_addresses a JOIN email_domains d ON d.id = a.domain_id
+			WHERE a.id = ? AND a.status = 'active' AND a.expires_at > ? AND d.accepts_mail = 1`,
 			m.ID, m.IngestKey, m.FromAddress, m.FromName, m.ToAddress, m.Subject, m.Snippet,
 			m.TextBody, m.HTMLBody, nullStr(m.MessageIDHeader), optMs(m.SentAt), ms(m.ReceivedAt), m.SizeBytes,
 			m.MailboxID, ms(m.ReceivedAt))
@@ -231,7 +232,11 @@ func (s *Store) InsertMessage(ctx context.Context, m message.New) (string, bool,
 			return message.ErrMailboxInactive
 		}
 		id = m.ID
-		return nil
+		// Domain availability tracking.
+		_, err = tx.ExecContext(ctx, `
+			UPDATE email_domains SET last_received_at = ?
+			WHERE id = (SELECT domain_id FROM temporary_addresses WHERE id = ?)`, ms(m.ReceivedAt), m.MailboxID)
+		return err
 	})
 	return id, dup, err
 }

@@ -4,6 +4,7 @@ package api
 
 import (
 	"fmt"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,6 +42,13 @@ type Config struct {
 	// Domains
 	Domains             []string
 	DomainUserSelection bool
+	DomainStrategy      string
+	DomainPreferred     string
+	HealthChecks        bool
+	HealthInterval      time.Duration
+	HealthHistory       time.Duration
+	ExpectedMX          []string
+	PublicIPs           []netip.Addr
 
 	// HTTP / abuse prevention
 	SecureCookies         bool
@@ -77,6 +85,10 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		RetentionInterval:   l.Duration("TEMPORA_RETENTION_INTERVAL", time.Minute, 5*time.Second, time.Hour),
 
 		DomainUserSelection: l.Bool("TEMPORA_DOMAIN_USER_SELECTION", true),
+		DomainStrategy:      l.OneOf("TEMPORA_DOMAIN_STRATEGY", domain.StrategyLeastRecentlyUsed, domain.Strategies...),
+		HealthChecks:        l.Bool("TEMPORA_DOMAIN_HEALTH_CHECKS", true),
+		HealthInterval:      l.Duration("TEMPORA_DOMAIN_HEALTH_INTERVAL", 15*time.Minute, time.Minute, 24*time.Hour),
+		HealthHistory:       l.Duration("TEMPORA_DOMAIN_HEALTH_HISTORY", 90*24*time.Hour, 24*time.Hour, 3650*24*time.Hour),
 
 		SecureCookies:         l.Bool("TEMPORA_COOKIE_SECURE", true),
 		TrustedProxies:        l.String("TEMPORA_TRUSTED_PROXIES", clientip.DefaultTrusted),
@@ -90,16 +102,39 @@ func LoadConfig(l *config.Loader) (Config, error) {
 	c.DBPath = l.String("TEMPORA_API_DB_PATH", filepath.Join(c.DataDir, "tempora.db"))
 
 	var errs []error
-	for _, raw := range strings.Split(l.String("TEMPORA_DOMAINS", ""), ",") {
-		if strings.TrimSpace(raw) == "" {
-			continue
-		}
+	for _, raw := range splitList(l.String("TEMPORA_DOMAINS", "")) {
 		name, err := domain.NormalizeName(raw)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("TEMPORA_DOMAINS: %w", err))
 			continue
 		}
 		c.Domains = append(c.Domains, name)
+	}
+	if raw := strings.TrimSpace(l.String("TEMPORA_DOMAIN_PREFERRED", "")); raw != "" {
+		name, err := domain.NormalizeName(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("TEMPORA_DOMAIN_PREFERRED: %w", err))
+		}
+		c.DomainPreferred = name
+	}
+	if c.DomainStrategy == domain.StrategyPreferred && c.DomainPreferred == "" {
+		errs = append(errs, fmt.Errorf("TEMPORA_DOMAIN_STRATEGY=preferred requires TEMPORA_DOMAIN_PREFERRED"))
+	}
+	for _, raw := range splitList(l.String("TEMPORA_DOMAIN_EXPECTED_MX", "")) {
+		name, err := domain.NormalizeName(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("TEMPORA_DOMAIN_EXPECTED_MX: %w", err))
+			continue
+		}
+		c.ExpectedMX = append(c.ExpectedMX, name)
+	}
+	for _, raw := range splitList(l.String("TEMPORA_DOMAIN_PUBLIC_IPS", "")) {
+		ip, err := netip.ParseAddr(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("TEMPORA_DOMAIN_PUBLIC_IPS: invalid IP %q", raw))
+			continue
+		}
+		c.PublicIPs = append(c.PublicIPs, ip.Unmap())
 	}
 	if c.PreviousMailboxKey != "" && (c.PreviousKeyVersion < 1 || c.PreviousKeyVersion >= c.MailboxKeyVersion) {
 		errs = append(errs, fmt.Errorf("TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION must be between 1 and TEMPORA_MAILBOX_KEY_VERSION-1"))
@@ -115,6 +150,17 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		errs = append([]error{err}, errs...)
 	}
 	return c, joinErrs(errs)
+}
+
+// splitList splits a comma-separated value, dropping empty items.
+func splitList(v string) []string {
+	var out []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // maxCookieMailboxesHint mirrors the HTTP layer's cookie scan bound.

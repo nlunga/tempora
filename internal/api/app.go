@@ -5,14 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
+	"net"
 	"sync/atomic"
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/nlunga/tempora/internal/api/audit"
 	"github.com/nlunga/tempora/internal/api/domain"
+	"github.com/nlunga/tempora/internal/api/domainhealth"
 	"github.com/nlunga/tempora/internal/api/httpapi"
 	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/api/retention"
+	"github.com/nlunga/tempora/internal/api/settings"
 	"github.com/nlunga/tempora/internal/api/store/sqlite"
 	"github.com/nlunga/tempora/internal/platform/clientip"
 	"github.com/nlunga/tempora/internal/platform/httpx"
@@ -56,6 +61,33 @@ func (c migrationCheck) Check(ctx context.Context) error {
 	return nil
 }
 
+// Services are the business services shared by the server and the admin CLI.
+type Services struct {
+	Store    *sqlite.Store
+	Audit    *audit.Log
+	Settings *settings.Service
+	Domains  *domain.Service
+	Admin    *domain.Admin
+	Health   *domainhealth.Checker
+	// HealthChecks reports whether automatic DNS checks are enabled.
+	HealthChecks bool
+}
+
+// NewServices builds the services over a store.
+func NewServices(store *sqlite.Store, cfg Config) *Services {
+	auditLog := audit.New(store)
+	set := settings.New(store, auditLog, store, domain.Settings{
+		UserSelection: cfg.DomainUserSelection, Strategy: cfg.DomainStrategy, Preferred: cfg.DomainPreferred,
+	})
+	domains := domain.NewService(store, set, rand.IntN)
+	return &Services{
+		Store: store, Audit: auditLog, Settings: set, Domains: domains,
+		Admin:        domain.NewAdmin(domains, auditLog),
+		Health:       domainhealth.NewChecker(net.DefaultResolver, domainhealth.Config{MXHosts: cfg.ExpectedMX, PublicIPs: cfg.PublicIPs}),
+		HealthChecks: cfg.HealthChecks,
+	}
+}
+
 // Run starts the public and internal listeners and background workers, and
 // blocks until ctx is cancelled or a component fails.
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
@@ -68,15 +100,17 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			logger.Error("closing database", "error", err)
 		}
 	}()
-	store := sqlite.New(db)
-
-	domains := domain.NewService(store, cfg.DomainUserSelection)
+	svc := NewServices(sqlite.New(db), cfg)
+	store, domains := svc.Store, svc.Domains
 	created, err := domains.Bootstrap(ctx, cfg.Domains)
 	if err != nil {
 		return fmt.Errorf("bootstrap domains: %w", err)
 	}
 	if len(created) > 0 {
 		logger.Info("receiving domains added from configuration", "domains", created)
+	}
+	if !cfg.HealthChecks {
+		logger.Warn("TEMPORA_DOMAIN_HEALTH_CHECKS=false: domain DNS is not being verified")
 	}
 
 	keys, err := mailbox.NewKeyring(cfg.MailboxKeyVersion, []byte(cfg.MailboxKey))
@@ -131,6 +165,11 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	g.Go(func() error { return httpx.Serve(gctx, public, cfg.ShutdownGrace, logger) })
 	g.Go(func() error { return httpx.Serve(gctx, internal, cfg.ShutdownGrace, logger) })
 	g.Go(func() error { worker.Run(gctx); return nil })
+	if cfg.HealthChecks {
+		health := domainhealth.NewWorker(svc.Health, store, logger.With("worker", "domain_health"),
+			cfg.HealthInterval, cfg.HealthHistory)
+		g.Go(func() error { return health.Run(gctx) })
+	}
 	if err := g.Wait(); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}

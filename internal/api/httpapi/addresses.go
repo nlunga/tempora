@@ -186,13 +186,13 @@ func (a *api) deleteAddress(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/domains
 func (a *api) listDomains(w http.ResponseWriter, r *http.Request) {
-	names, err := a.domains.PublicDomains(r.Context())
+	enabled, names, err := a.domains.PublicDomains(r.Context())
 	if err != nil {
 		a.internalError(w, r, "list domains", err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-		"selection_enabled": a.domains.UserSelectionAllowed(),
+		"selection_enabled": enabled,
 		"domains":           names,
 	}})
 }

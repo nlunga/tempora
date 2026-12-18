@@ -1,9 +1,8 @@
-// Package domain manages receiving email domains and chooses which domain a
-// new mailbox is created on. It never selects a disabled or failing domain.
+// Package domain manages receiving email domains: configuration, health,
+// and the choice of domain for each new mailbox.
 //
-// Phase 3 provides the data model, bootstrap from configuration and
-// least-recently-assigned selection. Phase 4 adds administration, health
-// checks and configurable rotation strategies on top of this package.
+// Invariant: a domain that is disabled, not accepting mail, or failing its
+// health checks is never selected for a new mailbox.
 package domain
 
 import (
@@ -34,56 +33,130 @@ const (
 
 // Domain is a receiving email domain.
 type Domain struct {
-	ID              string
-	Name            string
-	Status          string
-	UserSelectable  bool
-	Weight          int
-	HealthStatus    string
-	HealthDetail    string
-	HealthCheckedAt *time.Time
-	MaxMessageBytes *int64
-	LastAssignedAt  *time.Time
-	LastReceivedAt  *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID                 string
+	Name               string
+	Status             string
+	UserSelectable     bool
+	AcceptsMail        bool
+	HealthCheckEnabled bool
+	Weight             int
+	HealthStatus       string
+	HealthDetail       string
+	HealthCheckedAt    *time.Time
+	MaxMessageBytes    *int64
+	LastAssignedAt     *time.Time
+	LastReceivedAt     *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // Eligible reports whether new mailboxes may be created on d. Domains whose
-// health has not been checked yet ("unknown") are eligible so a fresh
-// install works before the first health check; "failing" never is.
+// health has not been checked ("unknown") are eligible so a fresh install
+// works before the first check; "failing" never is.
 func (d Domain) Eligible() bool {
-	return d.Status == StatusActive && d.HealthStatus != HealthFailing
+	return d.Status == StatusActive && d.AcceptsMail && d.HealthStatus != HealthFailing
+}
+
+// HealthEvent is one recorded health status change.
+type HealthEvent struct {
+	Status    string
+	Detail    string
+	CreatedAt time.Time
 }
 
 // Errors.
 var (
 	ErrNoDomainAvailable = errors.New("no receiving domain is available")
 	ErrDomainUnavailable = errors.New("requested domain is not available")
+	ErrNotFound          = errors.New("domain not found")
+	ErrExists            = errors.New("domain already exists")
+	ErrInUse             = errors.New("domain still has addresses")
 )
+
+// Rotation strategies for automatic domain assignment.
+const (
+	// StrategyLeastRecentlyUsed cycles through eligible domains in turn.
+	StrategyLeastRecentlyUsed = "least_recently_used"
+	// StrategyWeightedRandom picks randomly in proportion to each weight.
+	StrategyWeightedRandom = "weighted_random"
+	// StrategyPreferred always uses Settings.Preferred while it is
+	// eligible, falling back to least-recently-used otherwise.
+	StrategyPreferred = "preferred"
+)
+
+// Strategies lists the valid strategy names.
+var Strategies = []string{StrategyLeastRecentlyUsed, StrategyWeightedRandom, StrategyPreferred}
+
+// ValidStrategy reports whether s names a strategy.
+func ValidStrategy(s string) bool {
+	for _, x := range Strategies {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Settings are the administrator-controlled selection settings.
+type Settings struct {
+	UserSelection bool
+	Strategy      string
+	Preferred     string
+}
+
+// SettingsSource supplies current settings (read on every selection so
+// changes made by another process take effect immediately).
+type SettingsSource interface {
+	DomainSettings(ctx context.Context) (Settings, error)
+}
+
+// StaticSettings is a fixed SettingsSource.
+type StaticSettings Settings
+
+// DomainSettings implements SettingsSource.
+func (s StaticSettings) DomainSettings(context.Context) (Settings, error) { return Settings(s), nil }
 
 // Store is the persistence the domain module needs.
 type Store interface {
 	ListDomains(ctx context.Context) ([]Domain, error)
+	GetDomainByName(ctx context.Context, name string) (Domain, error)
 	// EnsureDomain inserts d if no domain with its name exists. Existing
 	// rows are left untouched so administrative changes survive restarts.
 	EnsureDomain(ctx context.Context, d Domain) (created bool, err error)
+	CreateDomain(ctx context.Context, d Domain) error
+	// UpdateDomain saves the configuration fields of d.
+	UpdateDomain(ctx context.Context, d Domain) error
+	// DeleteDomain removes a domain with no addresses (else ErrInUse).
+	DeleteDomain(ctx context.Context, id string) error
+	// RecordHealth stores a check result and appends a history event when
+	// the status changed.
+	RecordHealth(ctx context.Context, id, status, detail string, at time.Time) (changed bool, err error)
+	DomainHealthEvents(ctx context.Context, id string, limit int) ([]HealthEvent, error)
+	// ActiveAddressCounts maps domain ID to its number of active mailboxes.
+	ActiveAddressCounts(ctx context.Context) (map[string]int, error)
 }
 
-// Service implements domain selection.
+// Service implements domain queries and selection.
 type Service struct {
-	store              Store
-	allowUserSelection bool
-	now                func() time.Time
+	store    Store
+	settings SettingsSource
+	now      func() time.Time
+	randIntN func(n int) int
 }
 
-// NewService returns a domain service.
-func NewService(store Store, allowUserSelection bool) *Service {
-	return &Service{store: store, allowUserSelection: allowUserSelection, now: time.Now}
+// NewService returns a domain service. randIntN supplies non-security
+// randomness for weighted selection (math/rand/v2 IntN in production).
+func NewService(store Store, settings SettingsSource, randIntN func(int) int) *Service {
+	return &Service{store: store, settings: settings, now: time.Now, randIntN: randIntN}
 }
 
-// UserSelectionAllowed reports whether visitors may choose a domain.
-func (s *Service) UserSelectionAllowed() bool { return s.allowUserSelection }
+// Store returns the underlying store (for the admin and health modules).
+func (s *Service) Store() Store { return s.store }
+
+// Settings returns the current selection settings.
+func (s *Service) Settings(ctx context.Context) (Settings, error) {
+	return s.settings.DomainSettings(ctx)
+}
 
 var hostnameRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 
@@ -96,6 +169,14 @@ func NormalizeName(name string) (string, error) {
 	return n, nil
 }
 
+// newDomain returns a domain with defaults for the given name.
+func newDomain(name string, now time.Time) Domain {
+	return Domain{
+		ID: ids.New(), Name: name, Status: StatusActive, UserSelectable: true, AcceptsMail: true,
+		HealthCheckEnabled: true, Weight: 100, HealthStatus: HealthUnknown, CreatedAt: now, UpdatedAt: now,
+	}
+}
+
 // Bootstrap ensures every configured domain exists.
 func (s *Service) Bootstrap(ctx context.Context, names []string) (created []string, err error) {
 	for _, raw := range names {
@@ -103,11 +184,7 @@ func (s *Service) Bootstrap(ctx context.Context, names []string) (created []stri
 		if err != nil {
 			return created, err
 		}
-		now := s.now()
-		ok, err := s.store.EnsureDomain(ctx, Domain{
-			ID: ids.New(), Name: name, Status: StatusActive, UserSelectable: true,
-			Weight: 100, HealthStatus: HealthUnknown, CreatedAt: now, UpdatedAt: now,
-		})
+		ok, err := s.store.EnsureDomain(ctx, newDomain(name, s.now()))
 		if err != nil {
 			return created, err
 		}
@@ -118,39 +195,54 @@ func (s *Service) Bootstrap(ctx context.Context, names []string) (created []stri
 	return created, nil
 }
 
-// PublicDomains returns the names visitors may choose from (empty when user
-// selection is disabled). No health or infrastructure detail is exposed.
-func (s *Service) PublicDomains(ctx context.Context) ([]string, error) {
-	if !s.allowUserSelection {
-		return []string{}, nil
+// PublicDomains reports whether visitors may choose a domain and, if so,
+// the names they may choose from. No health or infrastructure detail is
+// exposed.
+func (s *Service) PublicDomains(ctx context.Context) (selectionEnabled bool, names []string, err error) {
+	set, err := s.settings.DomainSettings(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	names = []string{}
+	if !set.UserSelection {
+		return false, names, nil
 	}
 	all, err := s.store.ListDomains(ctx)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
-	names := []string{}
 	for _, d := range all {
 		if d.Eligible() && d.UserSelectable {
 			names = append(names, d.Name)
 		}
 	}
 	sort.Strings(names)
-	return names, nil
+	return true, names, nil
 }
 
-// Pick chooses the domain for a new mailbox. A non-empty requested name is
-// honoured only when user selection is enabled and that domain is eligible
-// and selectable; otherwise ErrDomainUnavailable is returned (the request
-// is never silently moved to another domain). Without a request, the
-// eligible domain assigned least recently is chosen.
+// Pick chooses the domain for a new mailbox.
+//
+// A non-empty requested name is honoured only when user selection is
+// enabled and that domain is eligible and selectable; otherwise
+// ErrDomainUnavailable is returned (never silently another domain).
+//
+// Automatic selection considers eligible domains with weight > 0 (weight 0
+// drains a domain from rotation while keeping it user-selectable). It is
+// health-aware: degraded domains are used only when no healthy or
+// not-yet-checked domain is available. Within that tier the configured
+// strategy decides.
 func (s *Service) Pick(ctx context.Context, requested string) (Domain, error) {
+	set, err := s.settings.DomainSettings(ctx)
+	if err != nil {
+		return Domain{}, err
+	}
 	all, err := s.store.ListDomains(ctx)
 	if err != nil {
 		return Domain{}, err
 	}
 	if requested != "" {
 		name, err := NormalizeName(requested)
-		if err != nil || !s.allowUserSelection {
+		if err != nil || !set.UserSelection {
 			return Domain{}, ErrDomainUnavailable
 		}
 		for _, d := range all {
@@ -160,23 +252,65 @@ func (s *Service) Pick(ctx context.Context, requested string) (Domain, error) {
 		}
 		return Domain{}, ErrDomainUnavailable
 	}
-	var best *Domain
-	for i := range all {
-		d := &all[i]
-		if !d.Eligible() {
+
+	var good, degraded []Domain
+	for _, d := range all {
+		if !d.Eligible() || d.Weight <= 0 {
 			continue
 		}
-		if best == nil || assignedBefore(d, best) {
+		if d.HealthStatus == HealthDegraded {
+			degraded = append(degraded, d)
+		} else {
+			good = append(good, d)
+		}
+	}
+	candidates := good
+	if len(candidates) == 0 {
+		candidates = degraded
+	}
+	if len(candidates) == 0 {
+		return Domain{}, ErrNoDomainAvailable
+	}
+
+	switch set.Strategy {
+	case StrategyPreferred:
+		for _, d := range candidates {
+			if d.Name == set.Preferred {
+				return d, nil
+			}
+		}
+	case StrategyWeightedRandom:
+		return s.weighted(candidates), nil
+	}
+	return leastRecentlyUsed(candidates), nil
+}
+
+func (s *Service) weighted(c []Domain) Domain {
+	total := 0
+	for _, d := range c {
+		total += d.Weight
+	}
+	r := s.randIntN(total)
+	for _, d := range c {
+		if r < d.Weight {
+			return d
+		}
+		r -= d.Weight
+	}
+	return c[len(c)-1]
+}
+
+func leastRecentlyUsed(c []Domain) Domain {
+	best := c[0]
+	for _, d := range c[1:] {
+		if assignedBefore(d, best) {
 			best = d
 		}
 	}
-	if best == nil {
-		return Domain{}, ErrNoDomainAvailable
-	}
-	return *best, nil
+	return best
 }
 
-func assignedBefore(a, b *Domain) bool {
+func assignedBefore(a, b Domain) bool {
 	switch {
 	case a.LastAssignedAt == nil && b.LastAssignedAt != nil:
 		return true
