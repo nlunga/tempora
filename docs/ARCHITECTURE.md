@@ -74,6 +74,7 @@ reconnects automatically.
 | Network | Members | Internet egress |
 |---|---|---|
 | `edge` | web, postfix | yes (ACME, published ports) |
+| `egress` | api | yes, outbound only (DNS for domain health checks) |
 | `app` | web, api | no |
 | `core` | api, mailer | no |
 | `mail` | postfix, mailer | no |
@@ -91,6 +92,35 @@ internal/mailer    ← Component C (may not import internal/api)
 
 Enforced by `depguard` rules in `.golangci.yml` (production code; tests may
 import across boundaries to run cross-component integration tests).
+
+## Domain management (implemented in Phase 4)
+
+```mermaid
+flowchart LR
+  CLI["tempora-api domains …<br/>(admin CLI)"] --> Admin["domain.Admin"]
+  Admin --> Audit[(audit events)]
+  Admin --> DB[(email_domains)]
+  Settings["settings.Service<br/>env defaults + DB overrides"] --> Pick
+  Worker["domainhealth.Worker<br/>every 15m"] -->|MX / A / AAAA| DNS((DNS))
+  Worker --> DB
+  API["POST /addresses"] --> Pick["domain.Service.Pick"]
+  Pick --> DB
+```
+
+- **One selection path.** Every new mailbox goes through `domain.Service.Pick`.
+  It never returns a disabled, non-receiving or failing domain. Within the
+  eligible set it prefers healthy over degraded, then applies the
+  configured strategy.
+- **Configuration is data.** Domains and selection settings live in the
+  database and are read on every use. The admin CLI (a separate process)
+  changes them and the running server picks up the change on the next
+  request, with no restart and no cache to invalidate.
+- **Health** is checked from DNS (MX → this server; MX host → expected
+  IPs). Temporary DNS errors degrade but never fail a domain. SPF/DMARC
+  are reported for information only.
+- **Audit.** Every administrative change writes an audit event.
+- **No public exposure.** The public API lists only eligible, selectable
+  domain names. Health and infrastructure details are admin-only.
 
 ## Persistence
 

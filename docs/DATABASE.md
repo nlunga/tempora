@@ -47,7 +47,9 @@ Receiving domains.
 | `name` | TEXT | NOT NULL, UNIQUE, lowercase, 3–253 chars |
 | `status` | TEXT | `active` \| `disabled` |
 | `user_selectable` | INTEGER (bool) | visitors may choose it |
-| `weight` | INTEGER | 0–10000 (rotation weighting, Phase 4) |
+| `accepts_mail` | INTEGER (bool) | `0` rejects all mail for the domain (emergency stop) |
+| `health_check_enabled` | INTEGER (bool) | automatic DNS checks run for it |
+| `weight` | INTEGER | 0–10000; share under `weighted_random`; `0` = out of automatic assignment |
 | `health_status` | TEXT | `unknown` \| `healthy` \| `degraded` \| `failing` |
 | `health_detail`, `health_checked_at` | TEXT, INTEGER | admin-only detail |
 | `max_message_bytes` | INTEGER NULL | per-domain size override |
@@ -55,7 +57,9 @@ Receiving domains.
 | `created_at`, `updated_at` | INTEGER | |
 
 - **Indexes:** UNIQUE(`name`).
-- **Eligibility for new mailboxes:** `status = 'active' AND health_status <> 'failing'`.
+- **Eligibility for new mailboxes:** `status = 'active' AND accepts_mail = 1 AND health_status <> 'failing'`.
+- **Usage tracking:** `last_assigned_at` is set when a mailbox is created on it,
+  `last_received_at` when a message is stored for it.
 - **Retention:** permanent. Deletion is `RESTRICT`ed while addresses reference it.
 
 ### `temporary_addresses`
@@ -135,9 +139,45 @@ The keyed hash of each mailbox's access token.
 - **Retention:** tied to its message. Files on disk whose rows are gone are
   removed by the orphan sweeper *(Phase 5)*.
 
+### `domain_health_events`
+One row per health **status change** (not per check).
+
+| Column | Type | Constraints |
+|---|---|---|
+| `id` | TEXT | PK |
+| `domain_id` | TEXT | FK → `email_domains` ON DELETE CASCADE |
+| `status` | TEXT | `unknown` \| `healthy` \| `degraded` \| `failing` |
+| `detail` | TEXT | administrator-facing summary |
+| `created_at` | INTEGER | |
+
+- **Indexes:** (`domain_id`, `created_at` DESC), (`created_at`).
+- **Retention:** `TEMPORA_DOMAIN_HEALTH_HISTORY` (default 90 days), purged by the health worker.
+
 ### `system_settings`
-JSON values for runtime-configurable settings (`value` must be valid JSON).
-Used by the admin interface *(Phase 8)*.
+JSON values for settings an administrator can change at runtime (`value`
+must be valid JSON). They override environment defaults and are read on
+every use, so changes apply without a restart.
+
+| Key | Value |
+|---|---|
+| `domains.user_selection` | boolean |
+| `domains.strategy` | `"least_recently_used"` \| `"weighted_random"` \| `"preferred"` |
+| `domains.preferred` | domain name or `""` |
+
+### `administrative_audit_events`
+Privileged configuration changes.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `id` | TEXT | PK, time-ordered |
+| `actor` | TEXT | who made the change |
+| `action` | TEXT | e.g. `domain.disable`, `settings.domains.update` |
+| `target` | TEXT | e.g. the domain name |
+| `details` | TEXT | JSON of changed values (`json_valid` CHECK); never secrets or message content |
+| `created_at` | INTEGER | |
+
+- **Indexes:** (`created_at` DESC).
+- **Retention:** kept permanently for now; a configurable retention arrives with the admin interface (Phase 8).
 
 ## Queue database (`tempora-mailer`)
 

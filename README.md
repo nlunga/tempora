@@ -4,7 +4,7 @@ Tempora is a privacy-first disposable email platform: visit the site, get an
 instant temporary address, and receive genuine email in a live inbox that
 expires automatically.
 
-> **Status: under active development (Phase 3 of 13 complete).**
+> **Status: under active development (Phase 4 of 13 complete).**
 > The foundation and the secure mailbox API are in place; real email
 > reception and the product UI are being built phase by phase. See [CHECKLIST.md](CHECKLIST.md)
 > for exactly what is implemented and verified.
@@ -58,11 +58,23 @@ make fmt-check lint test vuln build
 CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 `govulncheck`, `npm audit`, secret scanning, image builds and Trivy scans.
 
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, networks, boundaries, security model |
+| [API_REFERENCE.md](docs/API_REFERENCE.md) | Public API (spec: [api/openapi.yaml](api/openapi.yaml)) |
+| [DATABASE.md](docs/DATABASE.md) | Schema, indexes, retention |
+| [DOMAINS.md](docs/DOMAINS.md) | Managing receiving domains, rotation, health |
+| [DNS_SETUP.md](docs/DNS_SETUP.md) | DNS records per domain; inbound vs outbound requirements |
+| [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Every configuration option |
+| [CHECKLIST.md](CHECKLIST.md) | Implementation progress |
+
 ## Repository layout
 
 ```
 cmd/                 service entrypoints (tempora-api, tempora-mailer)
-internal/api/        Component B (httpapi, store, …)
+internal/api/        Component B (httpapi, domain, mailbox, store, admincli, …)
 internal/mailer/     Component C Go engine (apiclient, queue, …)
 internal/contract/   versioned internal API between B and C
 internal/platform/   config, logging, HTTP, SQLite, service auth
