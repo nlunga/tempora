@@ -85,3 +85,14 @@ func TestSecretTooShort(t *testing.T) {
 		t.Fatal("expected error for short secret")
 	}
 }
+
+func TestOptionalSecret(t *testing.T) {
+	l := NewWithLookup(lookup(map[string]string{"SHORT": "x"}))
+	if got := l.OptionalSecret("ABSENT", 32); got != "" || l.Err() != nil {
+		t.Fatalf("absent optional secret: %q %v", got, l.Err())
+	}
+	l.OptionalSecret("SHORT", 32)
+	if l.Err() == nil {
+		t.Fatal("present-but-short optional secret must be rejected")
+	}
+}

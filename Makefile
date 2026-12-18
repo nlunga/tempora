@@ -63,7 +63,9 @@ web-install: ## Install frontend dependencies
 
 .PHONY: dev-api
 dev-api: ## Run tempora-api locally (reads ./secrets/internal_token)
-	TEMPORA_LOG_FORMAT=text TEMPORA_INTERNAL_TOKEN_FILE=secrets/internal_token $(GO) run ./cmd/tempora-api
+	TEMPORA_LOG_FORMAT=text TEMPORA_INTERNAL_TOKEN_FILE=secrets/internal_token \
+	TEMPORA_MAILBOX_KEY_FILE=secrets/mailbox_key TEMPORA_COOKIE_SECURE=false \
+	TEMPORA_DOMAINS=$${TEMPORA_DOMAINS:-tempora.test} $(GO) run ./cmd/tempora-api
 
 .PHONY: dev-mailer
 dev-mailer: ## Run tempora-mailer locally

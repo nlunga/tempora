@@ -1,0 +1,175 @@
+# Database
+
+Tempora uses two SQLite databases with separate owners:
+
+| Database | Owner | File (Docker) | Purpose |
+|---|---|---|---|
+| Core | `tempora-api` (sole reader/writer) | `api_data:/data/tempora.db` | Domains, mailboxes, credentials, messages, settings |
+| Queue | `tempora-mailer` | `mailer_data:/data/mailer.db` | Durable ingestion jobs |
+
+## Engine configuration
+
+Set in `internal/platform/sqlitedb`:
+
+- `journal_mode=WAL` (readers never block the writer), `synchronous=NORMAL`.
+- `foreign_keys=ON` on every connection; `busy_timeout=5000`.
+- **One writer connection** with `BEGIN IMMEDIATE`, so writes are
+  serialised in-process rather than contending for the file lock.
+- A separate read pool with `query_only=1`.
+- All tables are `STRICT` (column types enforced).
+- Migrations are embedded SQL applied by goose at startup; `tempora-api
+  migrate` applies them without starting the server. `/api/v1/ready` fails if
+  migrations are pending.
+
+## Conventions (PostgreSQL readiness)
+
+| Concern | SQLite today | PostgreSQL mapping |
+|---|---|---|
+| Identifiers | `TEXT`, random 128-bit, Crockford base32 (26 chars). Never sequential. | `TEXT` (or `CHAR(26)`) |
+| Timestamps | `INTEGER` Unix epoch **milliseconds**, UTC | `BIGINT` (or `timestamptz` with conversion) |
+| Booleans | `INTEGER` with `CHECK (x IN (0,1))` | `BOOLEAN` |
+| Binary | `BLOB` | `BYTEA` |
+| Uniqueness errors | message match `UNIQUE constraint failed` | SQLSTATE `23505` |
+| Case-insensitive search | `LIKE` (ASCII case-insensitive) | `ILIKE` |
+
+All SQL lives in `internal/api/store/sqlite`; SQLite-specific spots are
+marked `PG:` in comments. Business packages (`domain`, `mailbox`, `message`,
+`retention`) depend only on interfaces.
+
+## Core tables
+
+### `email_domains`
+Receiving domains.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `id` | TEXT | PK |
+| `name` | TEXT | NOT NULL, UNIQUE, lowercase, 3–253 chars |
+| `status` | TEXT | `active` \| `disabled` |
+| `user_selectable` | INTEGER (bool) | visitors may choose it |
+| `weight` | INTEGER | 0–10000 (rotation weighting, Phase 4) |
+| `health_status` | TEXT | `unknown` \| `healthy` \| `degraded` \| `failing` |
+| `health_detail`, `health_checked_at` | TEXT, INTEGER | admin-only detail |
+| `max_message_bytes` | INTEGER NULL | per-domain size override |
+| `last_assigned_at`, `last_received_at` | INTEGER NULL | rotation and monitoring |
+| `created_at`, `updated_at` | INTEGER | |
+
+- **Indexes:** UNIQUE(`name`).
+- **Eligibility for new mailboxes:** `status = 'active' AND health_status <> 'failing'`.
+- **Retention:** permanent. Deletion is `RESTRICT`ed while addresses reference it.
+
+### `temporary_addresses`
+One row per mailbox. After a mailbox ends, the row stays as a **tombstone**
+(content purged) so the address is never reissued and late mail can be
+rejected as expired.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `id` | TEXT | PK (public, non-secret mailbox ID) |
+| `local_part` | TEXT | lowercase, 1–64 chars |
+| `domain_id` | TEXT | FK → `email_domains` (RESTRICT) |
+| `address` | TEXT | NOT NULL, UNIQUE |
+| `status` | TEXT | `active` \| `expired` \| `deleted` |
+| `created_at`, `expires_at` | INTEGER | `expires_at > created_at` |
+| `extension_count` | INTEGER | ≥ 0 |
+| `ended_at` | INTEGER NULL | set exactly when status ≠ `active` (CHECK) |
+
+- **Indexes:** UNIQUE(`address`); (`status`, `expires_at`) for the expiry sweep;
+  partial (`ended_at`) WHERE NOT NULL for the tombstone purge; (`domain_id`).
+- **Retention:** active until `expires_at` (default 2h, extendable to 24h max).
+  Tombstones are kept for `TEMPORA_MAILBOX_TOMBSTONE_RETENTION` (default 30
+  days), then deleted.
+- **Deletion:** cascades to credentials and messages.
+
+### `mailbox_credentials`
+The keyed hash of each mailbox's access token.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `address_id` | TEXT | PK, FK → `temporary_addresses` ON DELETE CASCADE |
+| `token_hash` | BLOB | exactly 32 bytes: HMAC-SHA256(key[version], id ‖ 0x00 ‖ token) |
+| `key_version` | INTEGER | > 0; supports key rotation |
+| `created_at` | INTEGER | |
+| `revoked_at` | INTEGER NULL | set when the mailbox ends |
+
+- **Retention:** same as its address row.
+- The plaintext token is never stored. Verification uses constant-time comparison.
+
+### `email_messages`
+
+| Column | Type | Constraints |
+|---|---|---|
+| `id` | TEXT | PK, time-ordered random ID |
+| `address_id` | TEXT | FK → `temporary_addresses` ON DELETE CASCADE |
+| `ingest_key` | TEXT | idempotency key from the email engine |
+| `from_address`, `from_name`, `to_address`, `subject`, `snippet` | TEXT | |
+| `text_body`, `html_body` | TEXT NULL | `html_body` is served only by the isolated preview origin |
+| `message_id_header` | TEXT NULL | |
+| `sent_at` | INTEGER NULL | from the Date header |
+| `received_at` | INTEGER | |
+| `size_bytes` | INTEGER | ≥ 0 |
+| `has_attachments`, `is_read` | INTEGER (bool) | |
+
+- **Indexes:** UNIQUE(`address_id`, `ingest_key`) makes redelivery idempotent;
+  (`address_id`, `received_at` DESC, `id` DESC) for keyset pagination.
+- **Insert rule:** a message is only inserted while its mailbox is active and
+  unexpired. This is checked inside the INSERT itself, so it is race-free.
+- **Retention:** deleted when the mailbox expires or is deleted, or by the user.
+
+### `email_attachments`
+
+| Column | Type | Constraints |
+|---|---|---|
+| `id` | TEXT | PK |
+| `message_id` | TEXT | FK → `email_messages` ON DELETE CASCADE |
+| `filename` | TEXT | sanitised display name |
+| `content_type` | TEXT | |
+| `size_bytes` | INTEGER | ≥ 0 |
+| `storage_key` | TEXT | UNIQUE; generated file name (never user-supplied) |
+| `sha256` | TEXT | |
+| `content_id` | TEXT NULL | for inline `cid:` images |
+| `is_inline` | INTEGER (bool) | |
+| `created_at` | INTEGER | |
+
+- **Indexes:** (`message_id`), UNIQUE(`storage_key`).
+- **Retention:** tied to its message. Files on disk whose rows are gone are
+  removed by the orphan sweeper *(Phase 5)*.
+
+### `system_settings`
+JSON values for runtime-configurable settings (`value` must be valid JSON).
+Used by the admin interface *(Phase 8)*.
+
+## Queue database (`tempora-mailer`)
+
+### `ingest_jobs`
+
+| Column | Notes |
+|---|---|
+| `id` | PK |
+| `ingest_key` | UNIQUE idempotency key |
+| `recipient`, `spool_path`, `size_bytes`, `sha256` | spooled raw message |
+| `state` | `queued` \| `processing` \| `retry` \| `delivered` \| `failed` |
+| `attempts`, `next_attempt_at`, `last_error` | retry bookkeeping |
+| `created_at`, `updated_at` | |
+
+- **Indexes:** (`state`, `next_attempt_at`), (`updated_at`).
+- **Retention:** completed jobs are removed after 7 days *(Phase 5)*.
+
+## Retention worker
+
+`internal/api/retention` runs every `TEMPORA_RETENTION_INTERVAL` (default 1m):
+
+1. **Expire.** Active mailboxes past `expires_at` become `expired`; their
+   messages are deleted and credentials revoked. This runs in batches of 200,
+   re-checked inside each transaction, and is idempotent.
+2. **Purge.** Tombstones older than the tombstone retention are deleted,
+   cascading to credentials.
+
+Access control does not depend on the worker: authorization compares
+`expires_at` with the current time on every request.
+
+## Integrity checks
+
+Tests assert that the CHECK/FK constraints reject invalid states, and that
+`PRAGMA integrity_check` and `PRAGMA foreign_key_check` are clean
+(`internal/api/store/sqlite/store_test.go`).

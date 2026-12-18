@@ -109,6 +109,16 @@ func (l *Loader) OneOf(key, def string, allowed ...string) string {
 	return def
 }
 
+// OptionalSecret is like Secret but returns "" without error when unset.
+func (l *Loader) OptionalSecret(key string, minLen int) string {
+	_, hasFile := l.raw(key + "_FILE")
+	_, hasVal := l.raw(key)
+	if !hasFile && !hasVal {
+		return ""
+	}
+	return l.Secret(key, minLen)
+}
+
 // Secret returns a required secret. It is read from the file named by
 // KEY_FILE (preferred; works with Docker secrets) or from KEY directly.
 // Secrets shorter than minLen are rejected.
