@@ -1,0 +1,69 @@
+# golangci-lint v2 configuration for Tempora.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - sqlclosecheck
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        - G104 # unhandled errors are covered by errcheck
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+    # Enforce the three-component architecture at import level.
+    # Production code of one component may not import another component's
+    # internals; only internal/contract and internal/platform are shared.
+    depguard:
+      rules:
+        mailer-boundary:
+          files:
+            - "**/internal/mailer/**"
+            - "**/cmd/tempora-mailer/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/nlunga/tempora/internal/api
+              desc: "the email engine talks to the core backend only via internal/contract over HTTP"
+        api-boundary:
+          files:
+            - "**/internal/api/**"
+            - "**/cmd/tempora-api/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/nlunga/tempora/internal/mailer
+              desc: "the core backend must not depend on email engine internals"
+        platform-is-leaf:
+          files:
+            - "**/internal/platform/**"
+            - "**/internal/contract/**"
+          deny:
+            - pkg: github.com/nlunga/tempora/internal/api
+              desc: "shared packages must not depend on components"
+            - pkg: github.com/nlunga/tempora/internal/mailer
+              desc: "shared packages must not depend on components"
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/nlunga/tempora

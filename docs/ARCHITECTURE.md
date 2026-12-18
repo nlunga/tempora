@@ -1,0 +1,141 @@
+# Tempora architecture
+
+This document records the architecture approved in Phase 1. Sections marked
+*(planned)* describe design that later phases implement; everything else
+exists in the repository today.
+
+## Principles
+
+- Smallest practical topology: four containers on one VPS, no broker, no
+  orchestrator, SQLite.
+- Three components with strict boundaries, each independently deployable.
+- Fail closed: if recipient validation cannot run, mail is temporarily
+  deferred (4xx), never accepted blindly.
+- Accepted mail is never silently discarded.
+- Privacy by default: minimal logs, automatic expiry, no third-party resources.
+
+## Components
+
+```mermaid
+flowchart LR
+  subgraph Internet
+    B[Browser]
+    S[External SMTP sender]
+  end
+  subgraph Host["VPS (docker compose)"]
+    W["web — Caddy + static SPA<br/>Component A"]
+    A["tempora-api<br/>Component B"]
+    M["tempora-mailer<br/>Component C"]
+    P["Postfix<br/>Component C"]
+    DB[(core SQLite)]
+    Q[(queue SQLite + spool)]
+  end
+  B -- "HTTPS /api/v1" --> W
+  W -- "public API :8080" --> A
+  S -- "SMTP :25" --> P
+  P -- "socketmap + LMTP (planned)" --> M
+  M -- "internal API :8081<br/>service token" --> A
+  A --- DB
+  M --- Q
+```
+
+| Component | Responsibilities | Must never |
+|---|---|---|
+| A — Frontend (`web/`) | Public site, generator, inbox, viewer, admin UI | Talk to the DB, Postfix or the internal API |
+| B — Core API (`tempora-api`) | Business logic, mailbox authorization, domains, retention, abuse controls, admin, monitoring; **sole owner of the core DB** | Expose internal endpoints through the proxy |
+| C — Email engine (Postfix + `tempora-mailer`) | SMTP reception, recipient validation, durable queue, MIME parsing, limits, retries | Serve public traffic or make access-control decisions |
+
+### Why the API is the only database owner
+
+SQLite allows one writer at a time. Giving the core database a single owner
+keeps writes serialised in one process (see `internal/platform/sqlitedb`),
+lets the API push live inbox updates the moment a message is stored, and makes
+the mailer truly independent: it reaches the API only over HTTP, so it can be
+moved to another host. The cost is one internal HTTP hop per message.
+
+The mailer keeps its **own** database (`ingest_jobs`) and spool so that mail
+keeps being accepted and queued while the API restarts. This was verified in
+Phase 2: the mailer starts before the API, reports it unreachable and
+reconnects automatically.
+
+## Internal communication
+
+- Separate listener (`:8081`) on the `core` Docker network only; not published
+  and not routed by Caddy (verified by `deploy/scripts/smoke.sh`).
+- Every request carries `Authorization: Bearer <token>` (Docker secret,
+  compared in constant time over SHA-256 digests), `X-Tempora-Service` and
+  `X-Tempora-Contract`. Wrong token → 401; unsupported contract → 426.
+- Contract types live in `internal/contract`. Additive changes keep the
+  version; breaking changes bump it and the API serves both during rollout.
+- For multi-host deployments, add mTLS between hosts *(documented in Phase 12)*.
+
+## Networks and exposure
+
+| Network | Members | Internet egress |
+|---|---|---|
+| `edge` | web, postfix | yes (ACME, published ports) |
+| `app` | web, api | no |
+| `core` | api, mailer | no |
+| `mail` | postfix, mailer | no |
+
+Published ports: 80/443 (web), 25 (postfix). Nothing else.
+
+## Code boundaries
+
+```
+internal/platform  ← shared infrastructure (no business logic, imports no component)
+internal/contract  ← shared internal API types
+internal/api       ← Component B (may not import internal/mailer)
+internal/mailer    ← Component C (may not import internal/api)
+```
+
+Enforced by `depguard` rules in `.golangci.yml` (production code; tests may
+import across boundaries to run cross-component integration tests).
+
+## Persistence
+
+- SQLite in WAL mode, `foreign_keys=ON`, `synchronous=NORMAL`, `busy_timeout`.
+- Writer pool limited to one connection with `BEGIN IMMEDIATE`; separate
+  read-only pool (`query_only`) for concurrent reads.
+- Migrations: embedded SQL run by goose's instance-based provider.
+- Portability rules for PostgreSQL readiness: TEXT random IDs (never exposed
+  sequential integers), INTEGER epoch-milliseconds timestamps (→ BIGINT),
+  STRICT tables, no FTS5, all SQL confined to store packages.
+
+## Email flow *(planned — Phase 5)*
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant P as Postfix
+  participant M as tempora-mailer
+  participant A as tempora-api
+  S->>P: RCPT TO
+  P->>M: socketmap lookup
+  M->>A: GET /internal/v1/recipients/{addr}
+  A-->>M: active / unknown
+  M-->>P: OK or NOTFOUND (550) / TEMP (451)
+  S->>P: DATA
+  P->>M: LMTP
+  M->>M: stream to spool, fsync, insert job
+  M-->>P: 250 (only after durable write)
+  M->>M: worker: parse MIME (bounded)
+  M->>A: POST /internal/v1/messages (Idempotency-Key)
+  A->>A: tx insert, UNIQUE(address_id, ingest_key)
+```
+
+## Mailbox authorization *(planned — Phase 3)*
+
+Public address and opaque mailbox ID are separate from a 256-bit access
+token. Only `HMAC-SHA256(pepper, token)` is stored. The token travels in a
+`__Host-tm_<id>` cookie (HttpOnly, Secure, SameSite=Strict). Every inbox,
+message and attachment query joins through the owning mailbox and checks the
+credential and expiry in the same query.
+
+## Preview isolation *(planned — Phase 7)*
+
+Email HTML is sanitised server-side and served from a **separate registrable
+domain** that receives no cookies, using one-time, 60-second, single-message
+tickets; rendered in a sandboxed iframe without `allow-scripts` or
+`allow-same-origin`, under a `default-src 'none'` CSP. Plain text is the
+default view; remote images are off until the user opts in.
