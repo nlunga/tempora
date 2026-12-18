@@ -44,11 +44,13 @@ type Service struct {
 	defaults domain.Settings
 	domains  domain.Store
 	now      func() time.Time
+
+	mailboxDefaults Mailbox
 }
 
 // New returns a settings service. defaults come from configuration.
 func New(store Store, audit Auditor, domains domain.Store, defaults domain.Settings) *Service {
-	return &Service{store: store, audit: audit, domains: domains, defaults: defaults, now: time.Now}
+	return &Service{store: store, audit: audit, domains: domains, defaults: defaults, now: time.Now, mailboxDefaults: DefaultMailbox}
 }
 
 // DomainSettings implements domain.SettingsSource.

@@ -8,6 +8,9 @@
 //	tempora-api version     print the build version
 //	tempora-api domains ... manage receiving domains (see "tempora-api help")
 //	tempora-api audit       show recent administrative changes
+//	tempora-api mailboxes settings ...  view or change mailbox lifetimes and generation
+//	tempora-api admin users ...         manage administrator accounts
+//	tempora-api backup [run|status]     back up the database now, or show backup status
 package main
 
 import (
@@ -48,9 +51,11 @@ func run(cmd string) error {
 	case "help", "-h", "--help":
 		fmt.Println("Usage: tempora-api [serve|migrate|healthcheck|version]\n\n" + admincli.Usage)
 		return nil
-	case "serve", "migrate", "domains", "audit":
+	case "serve", "migrate":
 	default:
-		return fmt.Errorf("unknown command %q", cmd)
+		if !admincli.IsCommand(cmd) {
+			return fmt.Errorf("unknown command %q", cmd)
+		}
 	}
 
 	cfg, err := api.LoadConfig(config.New())
@@ -61,14 +66,14 @@ func run(cmd string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	switch cmd {
-	case "migrate":
+	if cmd == "migrate" {
 		db, err := api.OpenDatabase(ctx, cfg, logger)
 		if err != nil {
 			return err
 		}
 		return db.Close()
-	case "domains", "audit":
+	}
+	if admincli.IsCommand(cmd) {
 		// Admin commands log only warnings so their output stays readable.
 		quiet := logging.New(os.Stderr, "tempora-api", "text", "warn")
 		db, err := api.OpenDatabase(ctx, cfg, quiet)
@@ -76,7 +81,11 @@ func run(cmd string) error {
 			return err
 		}
 		defer func() { _ = db.Close() }()
-		return admincli.New(api.NewServices(sqlite.New(db), cfg), os.Stdout).Run(ctx, os.Args[1:])
+		svc, err := api.NewServices(sqlite.New(db), cfg, quiet)
+		if err != nil {
+			return err
+		}
+		return admincli.New(svc, os.Stdout).Run(ctx, os.Args[1:])
 	}
 	logger.Info("starting", "version", api.Version)
 	return api.Run(ctx, cfg, logger)

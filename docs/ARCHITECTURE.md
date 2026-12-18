@@ -35,6 +35,7 @@ flowchart LR
   S -- "SMTP :25" --> P
   P -- "socketmap, policy, LMTP" --> M
   M -- "internal API :8081<br/>service token" --> A
+  A -. "status :8082<br/>(monitoring)" .-> M
   A --- DB
   M --- Q
 ```
@@ -73,6 +74,12 @@ reconnects automatically.
   `attachment` part per declared attachment, in order). Ingest replies:
   201 stored, 200 duplicate, 422 `mailbox_inactive`, 413 `too_large`,
   400 `invalid_message`.
+- The one call in the other direction is monitoring: the API reads the
+  mailer's `GET /internal/v1/status` on `:8082` (queue, traffic counters,
+  SMTP probe, recent warnings), with the same token and headers. Both
+  services also serve `GET /internal/v1/metrics` (Prometheus text) behind
+  the token. The mailer still never depends on the API for anything but
+  recipient checks and ingest.
 - For multi-host deployments, add mTLS between hosts *(documented in Phase 12)*.
 
 ## Networks and exposure
@@ -247,3 +254,40 @@ also carries the `sandbox` directive. Plain text is the default view, and
 remote images stay off until the user opts in. The API serves previews on a
 dedicated listener (`:8082`) that shares no routes with the public or internal
 APIs. Full details are in [EMAIL_PREVIEW_SECURITY.md](EMAIL_PREVIEW_SECURITY.md).
+
+## Administration and monitoring (implemented in Phase 8)
+
+- **Accounts and sessions** (`internal/api/admin`): administrators are
+  created with the CLI only (no sign-up). Passwords use argon2id, MFA is
+  optional TOTP with secrets sealed by AES-GCM under `TEMPORA_ADMIN_KEY`,
+  and accounts lock out after repeated failures. Server-side sessions are
+  stored as SHA-256 of the cookie token, with idle and absolute timeouts.
+  There are two roles: `admin` (changes) and `viewer` (read-only).
+- **Admin API** (`/api/v1/admin/*`, `internal/api/httpapi/admin.go`): every
+  request passes the network allowlist (else `404`), the session check and
+  the role check. It reuses the existing services (domains, settings, audit,
+  backups), so the CLI and the console can never disagree. Changes are
+  audited with the administrator's name.
+- **Runtime settings** (`internal/api/settings`): mailbox lifetimes,
+  extensions, the per-browser limit and the generation switch live in
+  `system_settings` over environment defaults, and the mailbox service
+  reads them on every use, so changes apply without a restart.
+- **Monitoring** (`internal/api/monitor`): one read-only snapshot built
+  from database counts, connection-pool stats, `statfs`, the retention and
+  backup state, in-process HTTP metrics (`internal/platform/metrics`,
+  fixed-size rolling windows, no external dependency), and the mailer's
+  status. A failing source is reported in the snapshot instead of failing
+  it.
+- **Alerts** (`internal/api/alerts`): rules over the snapshot, evaluated
+  on an interval. Transitions are logged and optionally posted to a
+  webhook, and active alerts and history are kept in memory.
+- **Recent logs** (`internal/platform/logring`): each service keeps its
+  last warnings and errors in a ring buffer wrapped around its `slog`
+  handler. Log records are already free of sensitive data, so the ring adds
+  no new exposure.
+- **Backups** (`internal/api/backup`): `VACUUM INTO` snapshots on a
+  schedule and on demand, with atomic rename and pruning.
+- **Console** (`web/src/admin`): a separate lazily loaded chunk at
+  `/admin`, so the public bundle doesn't grow.
+
+Details: [ADMIN_MANUAL.md](ADMIN_MANUAL.md), [MONITORING.md](MONITORING.md).

@@ -4,13 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nlunga/tempora/internal/api"
+	"github.com/nlunga/tempora/internal/api/admin"
 	"github.com/nlunga/tempora/internal/api/apitest"
 	"github.com/nlunga/tempora/internal/api/audit"
+	"github.com/nlunga/tempora/internal/api/backup"
 	"github.com/nlunga/tempora/internal/api/domain"
 	"github.com/nlunga/tempora/internal/api/domainhealth"
 )
@@ -46,6 +52,13 @@ func newHarness(t *testing.T) *harness {
 		HealthChecks: true,
 	}
 	svc.Admin = domain.NewAdmin(env.Domains, svc.Audit)
+	accounts, err := admin.New(env.Store, svc.Audit, admin.DefaultConfig, strings.Repeat("a", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Accounts = accounts.WithClock(env.Clock.Now)
+	svc.Backups = backup.New(env.DB, env.Store, svc.Audit, backup.Config{Dir: filepath.Join(t.TempDir(), "backups"), Interval: 24 * time.Hour, Keep: 2},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	c := New(svc, out)
 	c.now = env.Clock.Now
 	return &harness{env: env, cli: c, out: out}
@@ -162,7 +175,72 @@ func TestUsageErrors(t *testing.T) {
 			t.Errorf("%v: err = %v, want usage error", args, err)
 		}
 	}
+	// Every advertised command is dispatched (cmd/tempora-api gates on Commands).
+	for _, cmd := range Commands {
+		err := h.fail(t, cmd, "no-such-subcommand")
+		if !errors.Is(err, ErrUsage) || strings.Contains(err.Error(), "unknown command "+cmd) {
+			t.Errorf("%s: err = %v, want a usage error from the command itself", cmd, err)
+		}
+		if !IsCommand(cmd) {
+			t.Errorf("IsCommand(%q) = false", cmd)
+		}
+	}
+	if IsCommand("serve") {
+		t.Error("serve is not an admin command")
+	}
 	if err := h.fail(t, "domains", "show", "missing.test"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestAdminUserCommands(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	contains(t, h.run(t, "admin", "users", "list"), "No administrator accounts")
+	out := h.run(t, "admin", "users", "add", "Alice", "--role=admin")
+	contains(t, out, "Created alice (admin)", "Password (shown once")
+	pw := strings.TrimSpace(out[strings.LastIndex(out, ": ")+2:])
+	if _, _, err := h.cli.svc.Accounts.Login(ctx, "alice", pw, ""); err != nil {
+		t.Fatalf("generated password does not work: %v", err)
+	}
+	h.cli.in = strings.NewReader("a chosen passphrase\n")
+	out = h.run(t, "admin", "users", "add", "bob", "--password-stdin")
+	contains(t, out, "Created bob (viewer)")
+	if strings.Contains(out, "Password") {
+		t.Errorf("stdin password echoed: %s", out)
+	}
+	if _, _, err := h.cli.svc.Accounts.Login(ctx, "bob", "a chosen passphrase", ""); err != nil {
+		t.Fatal(err)
+	}
+	h.run(t, "admin", "users", "role", "bob", "admin")
+	contains(t, h.run(t, "admin", "users", "mfa", "enable", "bob"), "Secret:", "otpauth://totp/Tempora:bob")
+	contains(t, h.run(t, "admin", "users", "list"), "alice", "bob", "admin")
+	contains(t, h.run(t, "admin", "users", "revoke", "alice"), "Signed out 1 session(s)")
+	contains(t, h.run(t, "admin", "users", "passwd", "alice"), "New password")
+	h.run(t, "admin", "users", "unlock", "alice")
+	h.run(t, "admin", "users", "remove", "bob", "--actor=ops")
+	_ = h.fail(t, "admin", "users", "add", "x")
+	_ = h.fail(t, "admin", "users", "role", "alice", "root")
+	_ = h.fail(t, "admin", "users", "frobnicate")
+	contains(t, h.run(t, "audit"), "admin_user.create", "admin_user.delete", "ops")
+}
+
+func TestMailboxSettingsCommand(t *testing.T) {
+	h := newHarness(t)
+	contains(t, h.run(t, "mailboxes", "settings"), "Address generation:      enabled", "2h0m0s", "Addresses per browser:   5")
+	out := h.run(t, "mailboxes", "settings", "--generation=false", "--lifetime=30m", "--max-per-client=3")
+	contains(t, out, "DISABLED", "30m0s", "Addresses per browser:   3")
+	_ = h.fail(t, "mailboxes", "settings", "--max-per-client=50")
+	_ = h.fail(t, "mailboxes", "settings", "--lifetime=1m")
+	contains(t, h.run(t, "mailboxes", "settings", "--reset"), "enabled", "2h0m0s")
+	contains(t, h.run(t, "audit"), "settings.mailbox.update", "settings.mailbox.reset")
+}
+
+func TestBackupCommand(t *testing.T) {
+	h := newHarness(t)
+	contains(t, h.run(t, "backup", "status"), "No backup has been made yet", "every 24h0m0s, keeping 2", "Backups on disk:        0")
+	contains(t, h.run(t, "backup", "run", "--actor=ops"), "Last successful backup:", "Backups on disk:        1")
+	contains(t, h.run(t, "backup"), "Last successful backup:")
+	_ = h.fail(t, "backup", "explode")
+	contains(t, h.run(t, "audit"), "backup.run", "ops")
 }

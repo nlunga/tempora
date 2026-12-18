@@ -129,7 +129,12 @@ func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter 
 // access-log line per request. Only the path is logged: query strings,
 // headers, cookies and client IPs are deliberately omitted.
 func Observe(logger *slog.Logger, next http.Handler) http.Handler {
-	return observe(logger, next, func(r *http.Request) string { return r.URL.Path })
+	return observe(logger, next, func(r *http.Request) string { return r.URL.Path }, nil)
+}
+
+// ObserveFunc is Observe with a callback after each request, for metrics.
+func ObserveFunc(logger *slog.Logger, next http.Handler, done func(r *http.Request, status int, elapsed time.Duration)) http.Handler {
+	return observe(logger, next, func(r *http.Request) string { return r.URL.Path }, done)
 }
 
 // ObserveRoutes is Observe for handlers whose paths carry secrets (such
@@ -140,10 +145,12 @@ func ObserveRoutes(logger *slog.Logger, next http.Handler) http.Handler {
 			return "unmatched"
 		}
 		return r.Pattern
-	})
+	}, nil)
 }
 
-func observe(logger *slog.Logger, next http.Handler, path func(*http.Request) string) http.Handler {
+func observe(logger *slog.Logger, next http.Handler, path func(*http.Request) string,
+	done func(*http.Request, int, time.Duration),
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		id := newRequestID()
@@ -165,6 +172,13 @@ func observe(logger *slog.Logger, next http.Handler, path func(*http.Request) st
 				"bytes", rec.bytes,
 				"duration_ms", time.Since(start).Milliseconds(),
 			)
+			if done != nil {
+				status := rec.status
+				if status == 0 {
+					status = http.StatusOK
+				}
+				done(r, status, time.Since(start))
+			}
 		}()
 		next.ServeHTTP(rec, r)
 	})

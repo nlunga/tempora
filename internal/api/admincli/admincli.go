@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -37,6 +38,24 @@ const Usage = `Domain administration:
   tempora-api domains settings [--user-selection=true|false] [--strategy=name] [--preferred=domain] [--reset]
   tempora-api audit [--limit n]
 
+Mailbox settings (apply immediately to new addresses and later extensions):
+  tempora-api mailboxes settings [--generation=true|false] [--lifetime=2h] [--max-lifetime=24h]
+                                 [--max-extensions=n] [--max-per-client=n] [--reset]
+
+Backups (copies of the core database in TEMPORA_BACKUP_DIR):
+  tempora-api backup run        back up now (also runs on TEMPORA_BACKUP_INTERVAL)
+  tempora-api backup status
+
+Administrator accounts (passwords are generated and shown once unless --password-stdin):
+  tempora-api admin users list
+  tempora-api admin users add <username> [--role=admin|viewer] [--password-stdin]
+  tempora-api admin users passwd <username> [--password-stdin]
+  tempora-api admin users role <username> <admin|viewer>
+  tempora-api admin users mfa <enable|disable> <username>
+  tempora-api admin users unlock <username>
+  tempora-api admin users revoke <username>     sign out all sessions
+  tempora-api admin users remove <username>
+
 Domain options:
   --selectable=true|false     visitors may choose this domain
   --accepts-mail=true|false   false rejects all mail for the domain
@@ -47,15 +66,24 @@ Domain options:
 Every command accepts --actor=name (recorded in the audit log; default "cli").
 Strategies: ` + "least_recently_used, weighted_random, preferred"
 
+// Commands are the top-level commands Run accepts.
+var Commands = []string{"domains", "audit", "admin", "mailboxes", "backup"}
+
+// IsCommand reports whether name is one of Commands.
+func IsCommand(name string) bool { return slices.Contains(Commands, name) }
+
 // CLI runs admin commands against the services.
 type CLI struct {
 	svc *api.Services
+	in  io.Reader
 	out io.Writer
 	now func() time.Time
 }
 
 // New returns a CLI writing to out.
-func New(svc *api.Services, out io.Writer) *CLI { return &CLI{svc: svc, out: out, now: time.Now} }
+func New(svc *api.Services, out io.Writer) *CLI {
+	return &CLI{svc: svc, in: os.Stdin, out: out, now: time.Now}
+}
 
 // Run executes one command, e.g. ["domains", "list"].
 func (c *CLI) Run(ctx context.Context, args []string) error {
@@ -65,6 +93,12 @@ func (c *CLI) Run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "audit":
 		return c.auditCmd(ctx, args[1:])
+	case "admin":
+		return c.adminCmd(ctx, args[1:])
+	case "mailboxes":
+		return c.mailboxesCmd(ctx, args[1:])
+	case "backup":
+		return c.backupCmd(ctx, args[1:])
 	case "domains":
 		if len(args) < 2 {
 			return usageErr("missing domains subcommand")

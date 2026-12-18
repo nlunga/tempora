@@ -183,6 +183,7 @@ func (a *api) authorizeOwnedMailbox(w http.ResponseWriter, r *http.Request, id, 
 	owner func() (string, error), missing error) (mailbox.Mailbox, bool) {
 	notFound := func() {
 		a.authFailures.Allow(a.clientIP.Key(r))
+		a.metrics.authFailure()
 		httpx.Error(w, r, http.StatusNotFound, code, msg)
 	}
 	if !ids.Valid(id) {
@@ -190,6 +191,7 @@ func (a *api) authorizeOwnedMailbox(w http.ResponseWriter, r *http.Request, id, 
 		return mailbox.Mailbox{}, false
 	}
 	if a.authFailures.Exhausted(a.clientIP.Key(r)) {
+		a.metrics.rateLimit(limiterAuth)
 		tooMany(w, r, time.Minute, "Too many failed attempts. Please wait and try again.")
 		return mailbox.Mailbox{}, false
 	}

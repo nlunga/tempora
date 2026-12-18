@@ -143,7 +143,7 @@ func TestExtensionLimits(t *testing.T) {
 			t.Fatalf("expiry after %d = %s, want %s", i, m.ExpiresAt, want)
 		}
 	}
-	if env.Mailboxes.ExtensionsRemaining(m) != 0 {
+	if p, _ := env.Mailboxes.Policy(context.Background()); p.ExtensionsRemaining(m) != 0 {
 		t.Fatal("expected no extensions remaining")
 	}
 	if _, err := env.Mailboxes.Extend(ctx, m); !errors.Is(err, mailbox.ErrExtensionLimit) {

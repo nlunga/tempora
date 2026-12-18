@@ -123,7 +123,29 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - Production needs a second domain (or at least a separate host) for previews, with DNS pointing at the server: deployment phase.
 - Not verified in a real browser in this session (no browser automation available). The iframe sandbox and CSP behaviour are checked through headers, attributes and tests, not by observing a browser.
 - Iframe height is fixed (no scripts to measure content); long messages scroll inside the frame.
-## Phase 8 — Administration and monitoring
+## Phase 8 — Administration and monitoring ✅
+- [x] Audit of Phases 3–5 before building; existing domain services, settings, audit log and CLI extended rather than duplicated
+- [x] Migration 00005: administrator accounts and server-side sessions (down migration verified by round-trip test)
+- [x] Accounts created by CLI only; argon2id passwords; lockout (5 failures → 15 min); optional TOTP MFA with AES-GCM-sealed secrets (`TEMPORA_ADMIN_KEY`); idle and absolute session timeouts; sessions ended by password change, MFA enrolment and removal
+- [x] Roles: `admin` (changes) and `viewer` (read-only); optional network allowlist (`404` outside it); per-client sign-in rate limit; CSRF rule as the public API; `no-store`
+- [x] Admin API: session, overview, logs, audit (filters, keyset paging), domains (list/add/update/remove/check), mailbox and domain settings, backups; documented in OpenAPI (route coverage test)
+- [x] Runtime mailbox policy (lifetime, maximum lifetime, extensions, per-browser limit) and generation switch stored over env defaults; apply without restart; audited
+- [x] Admin CLI: `admin users …` (add, passwd, role, mfa, unlock, revoke, remove), `mailboxes settings`, `backup run|status`
+- [x] Monitoring snapshot: health, volume, API traffic/latency/errors, abuse signals, mail flow and queue (mailer status), SMTP probe, database size and lock waits, disk, retention, domains, backups; recent warnings and errors from both services
+- [x] Alerts (17 rules, configurable thresholds) with logging and optional webhook; history in the console
+- [x] Prometheus text metrics on both internal listeners, behind the service token
+- [x] Scheduled and on-demand SQLite backups (`VACUUM INTO`, atomic, pruned, free-space check)
+- [x] Admin console at `/admin` (lazy chunk, ~10 kB gzip): sign-in with MFA step, overview, domains, settings, activity; confirmations for disruptive changes; viewer mode
+- [x] Tests: accounts and crypto (RFC 6238 vectors), admin API (auth, lockout, MFA, allowlist, roles, no leaks), settings, audit search, monitor, alerts, backups, metrics, mailer stats, CLI, console UI
+- [x] Verified in Docker: CLI account creation; sign-in through Caddy (HttpOnly/SameSite cookie, CSRF 403); generation off → 503 and back; domain disable removes it from the public list; API and CLI backups; viewer 403 on changes; real SMTP mail moves the counters; stopping the mailer fires `mailer.unreachable` (18 s) and restarting resolves it; audit entries for every change; metrics endpoints 401 without the token
+- [x] Docs: ADMIN_MANUAL.md, MONITORING.md; architecture, database, environment, API reference, email pipeline, domains, README updated
+
+### Notes
+- Upgrade: run `make secrets` once to create `secrets/admin_key`; Compose will not start without it.
+- Docker verification found two bugs, both fixed with tests: the binary did not dispatch the new CLI commands, and domain-table misses (which include sender domains) were being counted as rejected recipients.
+- SMTP activity is measured from Postfix's recipient checks and policy requests; Postfix does not report connections.
+- In-memory counters restart with their service. TOTP codes are not replay-tracked within their 30-second window. Backups are on the same host until copied off. Message size limits remain environment-only (enforced by Postfix at startup).
+- The admin console was tested with jsdom and the API with curl; it was not viewed in a real browser in this session.
 ## Phase 9 — Security and privacy
 ## Phase 10 — Testing
 ## Phase 11 — Optimisation and database readiness

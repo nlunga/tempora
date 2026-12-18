@@ -71,6 +71,35 @@ type Config struct {
 	APIPerMinute          int
 	AuthFailuresPerMinute int
 	MaxMailboxesPerClient int
+
+	// Administration
+	AdminKey             string // seals TOTP secrets; optional (MFA unavailable without it)
+	AdminNetworks        []netip.Prefix
+	AdminIdleTimeout     time.Duration
+	AdminSessionLifetime time.Duration
+	AdminLoginPerMinute  int
+
+	// Monitoring
+	MailerStatusURL string
+	AlertWebhookURL string
+	AlertInterval   time.Duration
+	Thresholds      Thresholds
+
+	// Backups (BackupInterval 0 disables scheduled backups)
+	BackupDir      string
+	BackupInterval time.Duration
+	BackupKeep     int
+}
+
+// Thresholds are the alert rules' trigger levels.
+type Thresholds struct {
+	QueueDepth       int
+	QueueAge         time.Duration
+	DiskFreePercent  int
+	ErrorRatePercent int
+	SMTPRejectRatio  int // percent of recipient checks rejected
+	BackupMaxAge     time.Duration
+	AuthFailures     int // failed mailbox authorizations per 5 minutes
 }
 
 // LoadConfig reads configuration from the given loader.
@@ -114,7 +143,29 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		APIPerMinute:          l.Int("TEMPORA_RATE_API_PER_MINUTE", 300, 10, 100000),
 		AuthFailuresPerMinute: l.Int("TEMPORA_RATE_AUTH_FAILURES_PER_MINUTE", 30, 1, 10000),
 		MaxMailboxesPerClient: l.Int("TEMPORA_MAILBOX_MAX_PER_CLIENT", 5, 1, maxCookieMailboxesHint),
+
+		AdminKey:             l.OptionalSecret("TEMPORA_ADMIN_KEY", 32),
+		AdminIdleTimeout:     l.Duration("TEMPORA_ADMIN_IDLE_TIMEOUT", 30*time.Minute, 5*time.Minute, 8*time.Hour),
+		AdminSessionLifetime: l.Duration("TEMPORA_ADMIN_SESSION_LIFETIME", 12*time.Hour, 15*time.Minute, 7*24*time.Hour),
+		AdminLoginPerMinute:  l.Int("TEMPORA_ADMIN_LOGIN_PER_MINUTE", 10, 1, 1000),
+
+		MailerStatusURL: strings.TrimSpace(l.String("TEMPORA_MAILER_STATUS_URL", "")),
+		AlertWebhookURL: strings.TrimSpace(l.String("TEMPORA_ALERT_WEBHOOK_URL", "")),
+		AlertInterval:   l.Duration("TEMPORA_ALERT_INTERVAL", time.Minute, 10*time.Second, time.Hour),
+		Thresholds: Thresholds{
+			QueueDepth:       l.Int("TEMPORA_ALERT_QUEUE_DEPTH", 500, 1, 10_000_000),
+			QueueAge:         l.Duration("TEMPORA_ALERT_QUEUE_AGE", 10*time.Minute, time.Minute, 24*time.Hour),
+			DiskFreePercent:  l.Int("TEMPORA_ALERT_DISK_FREE_PERCENT", 10, 1, 90),
+			ErrorRatePercent: l.Int("TEMPORA_ALERT_ERROR_RATE_PERCENT", 5, 1, 100),
+			SMTPRejectRatio:  l.Int("TEMPORA_ALERT_SMTP_REJECT_PERCENT", 80, 1, 100),
+			BackupMaxAge:     l.Duration("TEMPORA_ALERT_BACKUP_MAX_AGE", 36*time.Hour, time.Hour, 30*24*time.Hour),
+			AuthFailures:     l.Int("TEMPORA_ALERT_AUTH_FAILURES", 200, 1, 10_000_000),
+		},
+
+		BackupInterval: l.Duration("TEMPORA_BACKUP_INTERVAL", 24*time.Hour, 0, 30*24*time.Hour),
+		BackupKeep:     l.Int("TEMPORA_BACKUP_KEEP", 7, 1, 365),
 	}
+	c.BackupDir = l.String("TEMPORA_BACKUP_DIR", filepath.Join(c.DataDir, "backups"))
 	c.DBPath = l.String("TEMPORA_API_DB_PATH", filepath.Join(c.DataDir, "tempora.db"))
 	c.AttachmentDir = l.String("TEMPORA_API_ATTACHMENT_DIR", filepath.Join(c.DataDir, "attachments"))
 	c.MaxMessageBytes = int64(l.Int("TEMPORA_SMTP_MESSAGE_SIZE_LIMIT", 10<<20, 64<<10, 100<<20))
@@ -164,6 +215,32 @@ func LoadConfig(l *config.Loader) (Config, error) {
 			c.MailboxMaxLifetime, c.MailboxLifetime))
 	}
 	errs = append(errs, validatePreviewOrigins(c.PreviewOrigin, c.AppOrigin)...)
+	for _, raw := range splitList(l.String("TEMPORA_ADMIN_ALLOWED_NETWORKS", "")) {
+		p, err := netip.ParsePrefix(raw)
+		if err != nil {
+			a, aerr := netip.ParseAddr(raw)
+			if aerr != nil {
+				errs = append(errs, fmt.Errorf("TEMPORA_ADMIN_ALLOWED_NETWORKS: invalid network %q", raw))
+				continue
+			}
+			p = netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())
+		}
+		c.AdminNetworks = append(c.AdminNetworks, p.Masked())
+	}
+	if c.AdminSessionLifetime < c.AdminIdleTimeout {
+		errs = append(errs, fmt.Errorf("TEMPORA_ADMIN_SESSION_LIFETIME must be >= TEMPORA_ADMIN_IDLE_TIMEOUT"))
+	}
+	for key, v := range map[string]string{"TEMPORA_MAILER_STATUS_URL": c.MailerStatusURL, "TEMPORA_ALERT_WEBHOOK_URL": c.AlertWebhookURL} {
+		if v == "" {
+			continue
+		}
+		if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+			errs = append(errs, fmt.Errorf("%s must be an http(s) URL without credentials", key))
+		}
+	}
+	if c.BackupInterval != 0 && c.BackupInterval < time.Hour {
+		errs = append(errs, fmt.Errorf("TEMPORA_BACKUP_INTERVAL must be 0 (disabled) or at least 1h"))
+	}
 	if _, err := clientip.New(c.TrustedProxies); err != nil {
 		errs = append(errs, fmt.Errorf("TEMPORA_TRUSTED_PROXIES: %w", err))
 	}

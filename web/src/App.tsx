@@ -1,10 +1,13 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { SiteFooter, SiteHeader } from './components/SiteChrome'
 import { ConfirmProvider, ToastProvider } from './components/ui'
 import { matchRoute, useLocationPath } from './lib/router'
 import { Docs, NotFound } from './pages/Docs'
 import { Home } from './pages/Home'
 import { Abuse, Privacy, Terms } from './pages/Legal'
+
+// The admin console is a separate chunk, fetched only on /admin.
+const Admin = lazy(() => import('./admin/Admin'))
 
 const TITLES: Record<string, string> = {
   privacy: 'Privacy policy',
@@ -22,6 +25,18 @@ export default function App() {
     const t = TITLES[route.name]
     if (t) document.title = `${t} — Tempora`
   }, [route.name])
+
+  if (route.name === 'admin') {
+    return (
+      <ToastProvider>
+        <ConfirmProvider>
+          <Suspense fallback={null}>
+            <Admin tab={route.tab} />
+          </Suspense>
+        </ConfirmProvider>
+      </ToastProvider>
+    )
+  }
 
   return (
     <ToastProvider>

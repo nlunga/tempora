@@ -12,6 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nlunga/tempora/internal/mailer/stats"
+	"github.com/nlunga/tempora/internal/platform/logring"
+	"github.com/nlunga/tempora/internal/platform/metrics"
+
 	"github.com/emersion/go-smtp"
 	"golang.org/x/sync/errgroup"
 
@@ -65,13 +69,17 @@ func (a *apiLink) snapshot() map[string]any {
 
 // Service is a running mailer instance.
 type Service struct {
-	cfg    Config
-	logger *slog.Logger
-	db     *sqlitedb.DB
-	api    *apiclient.Client
-	link   apiLink
-	Queue  *queue.Queue
-	Spool  *spool.Spool
+	cfg     Config
+	logger  *slog.Logger
+	db      *sqlitedb.DB
+	api     *apiclient.Client
+	link    apiLink
+	probe   *smtpProbe // nil when TEMPORA_MAILER_SMTP_PROBE_ADDR is unset
+	metrics *metrics.Registry
+	stats   *stats.Stats
+	logs    *logring.Ring
+	Queue   *queue.Queue
+	Spool   *spool.Spool
 }
 
 // New opens the mailer database, applies migrations and prepares the spool.
@@ -90,8 +98,16 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*Service, error)
 		return nil, err
 	}
 	logger.Info("queue database ready", "schema_version", st.Current)
-	return &Service{cfg: cfg, logger: logger, db: db, api: apiclient.New(cfg.APIInternalURL, cfg.InternalToken),
-		Queue: queue.New(db), Spool: sp}, nil
+	// Warnings and errors are also kept in memory for the admin console.
+	logs := logring.New(200)
+	logger = slog.New(logring.Wrap(logger.Handler(), logs, slog.LevelWarn))
+	reg := metrics.New()
+	s := &Service{cfg: cfg, logger: logger, db: db, api: apiclient.New(cfg.APIInternalURL, cfg.InternalToken),
+		metrics: reg, stats: stats.New(reg), logs: logs, Queue: queue.New(db), Spool: sp}
+	if cfg.SMTPProbeAddr != "" {
+		s.probe = &smtpProbe{addr: cfg.SMTPProbeAddr}
+	}
+	return s, nil
 }
 
 // Close releases resources.
@@ -153,15 +169,76 @@ func (s *Service) Handler() http.Handler {
 		if st.OldestPending != nil {
 			q["oldest_pending_age_seconds"] = int(time.Since(*st.OldestPending).Seconds())
 		}
+		failures, err := s.recentFailures(r.Context())
+		if err != nil {
+			s.logger.Error("recent failures", "error", err)
+			httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "Internal error.")
+			return
+		}
+		q["recent_failures"] = failures
+		smtpState := map[string]any{"configured": false}
+		if s.probe != nil {
+			smtpState = s.probe.snapshot()
+		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"service": "tempora-mailer",
 			"version": Version,
 			"api":     s.link.snapshot(),
 			"queue":   q,
+			"smtp":    smtpState,
+			"traffic": s.stats.Snapshot(),
+			"logs":    s.logs.Recent(50),
 		}})
 	})
 	mux.Handle("GET /internal/v1/status", svcauth.Require(s.cfg.InternalToken, s.logger, status))
+	mux.Handle("GET /internal/v1/metrics", svcauth.Require(s.cfg.InternalToken, s.logger, http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+			s.metrics.WriteText(w)
+		})))
 	return httpx.Observe(s.logger, mux)
+}
+
+// failureView is a failed or retrying job, without recipient or content.
+type failureView struct {
+	JobID     string `json:"job_id"`
+	State     string `json:"state"`
+	Attempts  int    `json:"attempts"`
+	LastError string `json:"last_error"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// recentFailures lists the latest failed and retrying jobs.
+func (s *Service) recentFailures(ctx context.Context) ([]failureView, error) {
+	out := []failureView{}
+	for _, state := range []string{queue.StateFailed, queue.StateRetry} {
+		jobs, err := s.Queue.List(ctx, state, 10)
+		if err != nil {
+			return nil, err
+		}
+		for _, j := range jobs {
+			msg := j.LastError
+			if len(msg) > 300 {
+				msg = msg[:300] + "…"
+			}
+			out = append(out, failureView{JobID: j.ID, State: j.State, Attempts: j.Attempts, LastError: msg,
+				UpdatedAt: j.UpdatedAt.UTC().Format(time.RFC3339)})
+		}
+	}
+	return out, nil
+}
+
+// checkSMTP probes Postfix and logs only state transitions.
+func (s *Service) checkSMTP(ctx context.Context) {
+	changed, err := s.probe.check(ctx)
+	if !changed {
+		return
+	}
+	if err != nil {
+		s.logger.Error("SMTP listener unavailable", "addr", s.cfg.SMTPProbeAddr, "error", err)
+	} else {
+		s.logger.Info("SMTP listener available", "addr", s.cfg.SMTPProbeAddr)
+	}
 }
 
 // checkAPI probes the core backend and logs only state transitions.
@@ -235,7 +312,7 @@ func every(ctx context.Context, interval time.Duration, fn func()) {
 
 // lmtpServer configures the LMTP listener Postfix delivers to.
 func (s *Service) lmtpServer(in *intake.Intake) *smtp.Server {
-	srv := smtp.NewServer(&intake.Backend{Intake: in, MaxRecipients: s.cfg.MaxRecipients, Logger: s.logger})
+	srv := smtp.NewServer(&intake.Backend{Intake: in, MaxRecipients: s.cfg.MaxRecipients, Logger: s.logger, Stats: s.stats})
 	srv.LMTP = true
 	// go-smtp defaults to a unix socket in LMTP mode; Postfix connects
 	// over the internal container network.
@@ -260,7 +337,7 @@ func (s *Service) Run(ctx context.Context) error {
 	pool := worker.New(worker.Config{
 		Workers: s.cfg.Workers, Lease: 5 * time.Minute, MaxAttempts: s.cfg.MaxAttempts,
 		BaseBackoff: 30 * time.Second, MaxBackoff: time.Hour, PollInterval: 5 * time.Second,
-		UploadTimeout: 2 * time.Minute,
+		UploadTimeout: 2 * time.Minute, Stats: s.stats,
 	}, s.Queue, s.Spool, s.api, parse.DefaultLimits(s.cfg.MaxAttachmentBytes, s.cfg.MaxAttachments),
 		s.cfg.WorkDir, s.logger.With("component", "worker"))
 
@@ -273,9 +350,9 @@ func (s *Service) Run(ctx context.Context) error {
 	resolver := smtpgate.NewResolver(s.api, 30*time.Second, 5*time.Second)
 	gateLog := s.logger.With("component", "smtpgate")
 	socketmap := &smtpgate.Server{Name: "socketmap", Addr: s.cfg.SocketmapAddr, MaxConns: 200, Idle: 10 * time.Minute,
-		Logger: gateLog, Handler: &smtpgate.SocketmapHandler{Resolver: resolver, Logger: gateLog}}
+		Logger: gateLog, Handler: &smtpgate.SocketmapHandler{Resolver: resolver, Logger: gateLog, Stats: s.stats}}
 	policy := &smtpgate.Server{Name: "policy", Addr: s.cfg.PolicyAddr, MaxConns: 200, Idle: 10 * time.Minute,
-		Logger: gateLog, Handler: &smtpgate.PolicyHandler{Resolver: resolver, Logger: gateLog, GlobalLimit: s.cfg.MaxMessageBytes}}
+		Logger: gateLog, Handler: &smtpgate.PolicyHandler{Resolver: resolver, Logger: gateLog, GlobalLimit: s.cfg.MaxMessageBytes, Stats: s.stats}}
 
 	srv := httpx.NewServer(s.cfg.HTTPAddr, s.Handler(), s.logger)
 	g, gctx := errgroup.WithContext(ctx)
@@ -303,6 +380,12 @@ func (s *Service) Run(ctx context.Context) error {
 		every(gctx, s.cfg.APICheckEvery, func() { s.checkAPI(gctx) })
 		return nil
 	})
+	if s.probe != nil {
+		g.Go(func() error {
+			every(gctx, s.cfg.APICheckEvery, func() { s.checkSMTP(gctx) })
+			return nil
+		})
+	}
 	g.Go(func() error {
 		every(gctx, 10*time.Minute, func() {
 			if err := s.Maintain(gctx, time.Now()); err != nil && gctx.Err() == nil {

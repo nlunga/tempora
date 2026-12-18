@@ -4,14 +4,18 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nlunga/tempora/internal/mailer/intake"
+	"github.com/nlunga/tempora/internal/mailer/queue"
+	"github.com/nlunga/tempora/internal/mailer/stats"
 
 	"github.com/nlunga/tempora/internal/api/httpapi"
 	"github.com/nlunga/tempora/internal/platform/svcauth"
@@ -100,5 +104,74 @@ func TestLMTPListensOnTCP(t *testing.T) {
 	}
 	if in.MaxBytes != svc.cfg.MaxMessageBytes+1<<20 {
 		t.Fatalf("intake limit %d not aligned with server limit", in.MaxBytes)
+	}
+}
+
+func TestStatusReportsTrafficProbeAndFailures(t *testing.T) {
+	// A minimal SMTP greeter stands in for Postfix.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	greeting := atomic.Value{}
+	greeting.Store("220 mx.test ESMTP\r\n")
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(greeting.Load().(string)))
+			_ = c.Close()
+		}
+	}()
+	svc := newService(t, "http://127.0.0.1:1")
+	svc.probe = &smtpProbe{addr: ln.Addr().String()}
+	ctx := context.Background()
+	if changed, err := svc.probe.check(ctx); !changed || err != nil {
+		t.Fatalf("first probe: %v %v", changed, err)
+	}
+	if changed, _ := svc.probe.check(ctx); changed {
+		t.Fatal("unchanged state reported as a transition")
+	}
+	greeting.Store("554 go away\r\n")
+	if _, err := svc.probe.check(ctx); err == nil {
+		t.Fatal("bad greeting accepted")
+	}
+	_ = ln.Close()
+	if _, err := svc.probe.check(ctx); err == nil {
+		t.Fatal("closed listener reported up")
+	}
+
+	// A failed job shows up without its recipient.
+	if _, err := svc.Queue.Enqueue(ctx, queue.Message{SpoolPath: "x.eml", SizeBytes: 10, SHA256: strings.Repeat("ab", 32), Recipients: []string{"secret@alpha.test"}, ReceivedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := svc.Queue.Claim(ctx, time.Now(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Queue.Failed(ctx, job.ID, "internal api returned 422 (invalid_message)", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	svc.stats.Recipient(stats.RecipientAccepted)
+	svc.logger.Warn("something to see")
+
+	rr := get(t, svc.Handler(), "/internal/v1/status", true)
+	body := rr.Body.String()
+	for _, want := range []string{`"smtp":{`, `"up":false`, `"recipient_checks"`, `"accepted":{"total":1,"last_hour":1}`,
+		`"recent_failures":[{"job_id":"` + job.ID, `"something to see"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("status missing %s:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret@alpha.test") {
+		t.Error("status leaks a recipient address")
+	}
+	if rr := get(t, svc.Handler(), "/internal/v1/metrics", false); rr.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated metrics = %d", rr.Code)
+	}
+	if rr := get(t, svc.Handler(), "/internal/v1/metrics", true); !strings.Contains(rr.Body.String(), "tempora_mailer_recipient_checks_accepted_total 1") {
+		t.Errorf("metrics = %s", rr.Body.String())
 	}
 }

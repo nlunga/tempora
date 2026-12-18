@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,7 +39,7 @@ func (f fakeCheck) Check(_ context.Context) error { return f.err }
 
 func testLimits() Limits {
 	return Limits{CreatePerHour: 1000, CreateBurst: 1000, APIPerMinute: 10000,
-		AuthFailuresPerMinute: 1000, MaxMailboxesPerClient: 5, MaxTrackedClients: 1000}
+		AuthFailuresPerMinute: 1000, MaxTrackedClients: 1000}
 }
 
 type server struct {
@@ -49,7 +48,6 @@ type server struct {
 	internal http.Handler
 	files    *attachments.Store
 	filesDir string
-	gen      *atomic.Bool
 	events   *events.Broker
 	deps     Deps
 }
@@ -62,8 +60,6 @@ func newServer(t *testing.T, secure bool, limits Limits, checks ...ReadinessChec
 	t.Helper()
 	env := apitest.New(t)
 	resolver, _ := clientip.New(clientip.DefaultTrusted)
-	gen := &atomic.Bool{}
-	gen.Store(true)
 	filesDir := t.TempDir()
 	files, err := attachments.New(filesDir)
 	if err != nil {
@@ -72,12 +68,12 @@ func newServer(t *testing.T, secure bool, limits Limits, checks ...ReadinessChec
 	deps := Deps{
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), InternalToken: token, Checks: checks,
 		Mailboxes: env.Mailboxes, Domains: env.Domains, Messages: env.Store, ClientIP: resolver,
-		SecureCookie: secure, Limits: limits, GenerationEnabled: gen, Now: env.Clock.Now,
+		SecureCookie: secure, Limits: limits, Runtime: env.Settings, Now: env.Clock.Now,
 		Attachments: files, Ingest: ingest.New(env.Store, files, testIngestLimits).WithClock(env.Clock.Now),
 		Events:   events.New(events.Limits{MaxSubscribers: 10, MaxPerClient: 2, MailboxesPerSub: 10, SubscriberBacklog: 8}),
 		Previews: preview.NewTickets(100, env.Clock.Now), PreviewOrigin: "https://preview.test",
 	}
-	return &server{env: env, handler: Public(deps), internal: Internal(deps), files: files, filesDir: filesDir, gen: gen,
+	return &server{env: env, handler: Public(deps), internal: Internal(deps), files: files, filesDir: filesDir,
 		events: deps.Events, deps: deps}
 }
 
@@ -416,8 +412,9 @@ func TestCSRFProtection(t *testing.T) {
 
 func TestCreateRateLimit(t *testing.T) {
 	l := testLimits()
-	l.CreatePerHour, l.CreateBurst, l.MaxMailboxesPerClient = 2, 2, 20
+	l.CreatePerHour, l.CreateBurst = 2, 2
 	s := newServer(t, false, l)
+	s.setMailboxes(t, settings.MailboxUpdate{MaxPerClient: ptr(20)})
 	b := s.browser("203.0.113.1")
 	b.create(t)
 	b.create(t)
@@ -447,15 +444,40 @@ func TestRateLimitBehindTrustedProxy(t *testing.T) {
 }
 
 func TestPerClientMailboxLimit(t *testing.T) {
-	l := testLimits()
-	l.MaxMailboxesPerClient = 2
-	s := newServer(t, false, l)
+	s := newServer(t, false, testLimits())
+	s.setMailboxes(t, settings.MailboxUpdate{MaxPerClient: ptr(2)})
 	b := s.browser("203.0.113.1")
 	first := b.create(t)
 	b.create(t)
 	expect(t, b.do(t, "POST", "/api/v1/addresses", nil), 409, "mailbox_limit_reached")
+	if got := b.do(t, "GET", "/api/v1/addresses", nil).data()["max_allowed"]; got != float64(2) {
+		t.Errorf("max_allowed = %v", got)
+	}
 	expect(t, b.do(t, "DELETE", "/api/v1/addresses/"+first, nil), 204, "")
 	b.create(t)
+	// Raising the limit at runtime applies to the next request.
+	s.setMailboxes(t, settings.MailboxUpdate{MaxPerClient: ptr(3)})
+	b.create(t)
+}
+
+func TestRuntimeLifetimePolicy(t *testing.T) {
+	s := newServer(t, false, testLimits())
+	b := s.browser("203.0.113.1")
+	id := b.create(t)
+	s.setMailboxes(t, settings.MailboxUpdate{Lifetime: ptr(30 * time.Minute), MaxLifetime: ptr(3 * time.Hour), MaxExtensions: ptr(1)})
+	d := b.do(t, "POST", "/api/v1/addresses/"+id+"/refresh", nil).data()
+	// Existing mailbox: 2h default + one 30 min step; cap now 3h; no extensions left.
+	created, _ := time.Parse(time.RFC3339, d["created_at"].(string))
+	expires, _ := time.Parse(time.RFC3339, d["expires_at"].(string))
+	if expires.Sub(created) != 150*time.Minute || d["extensions_remaining"] != float64(0) {
+		t.Fatalf("after extend: %v", d)
+	}
+	fresh := b.do(t, "POST", "/api/v1/addresses", nil).data()
+	created, _ = time.Parse(time.RFC3339, fresh["created_at"].(string))
+	expires, _ = time.Parse(time.RFC3339, fresh["expires_at"].(string))
+	if expires.Sub(created) != 30*time.Minute {
+		t.Fatalf("new mailbox lifetime = %v", expires.Sub(created))
+	}
 }
 
 func TestAuthFailureLockout(t *testing.T) {
@@ -476,8 +498,11 @@ func TestAuthFailureLockout(t *testing.T) {
 
 func TestGenerationKillSwitch(t *testing.T) {
 	s := newServer(t, false, testLimits())
-	s.gen.Store(false)
-	expect(t, s.browser("203.0.113.1").do(t, "POST", "/api/v1/addresses", nil), 503, "generation_disabled")
+	s.setMailboxes(t, settings.MailboxUpdate{GenerationEnabled: ptr(false)})
+	b := s.browser("203.0.113.1")
+	expect(t, b.do(t, "POST", "/api/v1/addresses", nil), 503, "generation_disabled")
+	s.setMailboxes(t, settings.MailboxUpdate{GenerationEnabled: ptr(true)})
+	b.create(t)
 }
 
 // ---- domains --------------------------------------------------------------
@@ -637,12 +662,21 @@ func TestRoutesAreDocumented(t *testing.T) {
 		}
 	}
 	a := &api{}
-	for _, rt := range a.routes() {
+	for _, rt := range append(a.routes(), (&adminAPI{api: a}).routes()...) {
 		method, path, _ := strings.Cut(rt.pattern, " ")
 		rel := strings.TrimPrefix(path, "/api/v1")
 		block, ok := paths[rel]
 		if !ok || !strings.Contains(block, "\n    "+strings.ToLower(method)+":") {
 			t.Errorf("%s %s is not documented in api/openapi.yaml", method, rel)
 		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func (s *server) setMailboxes(t *testing.T, u settings.MailboxUpdate) {
+	t.Helper()
+	if _, err := s.env.Settings.UpdateMailboxSettings(context.Background(), "test", u); err != nil {
+		t.Fatal(err)
 	}
 }

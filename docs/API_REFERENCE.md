@@ -90,6 +90,36 @@ message has no HTML version, and `503 preview_unavailable` means the server
 has no preview origin configured. See
 [EMAIL_PREVIEW_SECURITY.md](EMAIL_PREVIEW_SECURITY.md).
 
+## Administration API
+
+`/api/v1/admin/*` serves the admin console (tag *Administration* in the
+spec). It uses its own session cookie (`__Host-tmadmin`), unrelated to
+mailbox cookies, and the same CSRF rule. Responses are never cached. With
+`TEMPORA_ADMIN_ALLOWED_NETWORKS` set, clients outside those networks get
+`404`. See [ADMIN_MANUAL.md](ADMIN_MANUAL.md).
+
+```sh
+A='-b admin.jar -c admin.jar -H X-Tempora-Request:1 -H Content-Type:application/json'
+curl -s $A -d '{"username":"alice","password":"…"}' $B/admin/session
+# 401 {"error":{"code":"mfa_required",…}}  → repeat with "code":"123456"
+curl -s $A $B/admin/overview                                # health, traffic, mail flow, alerts
+curl -s $A "$B/admin/audit?action=domain.&limit=20"          # next page: &before=<next_cursor>
+curl -s $A -X PATCH -d '{"status":"disabled"}' $B/admin/domains/beta.example
+curl -s $A -X PATCH -d '{"generation_enabled":false}' $B/admin/settings/mailbox
+curl -s $A -X POST $B/admin/backups
+curl -s $A -X DELETE $B/admin/session
+```
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 401 | `unauthenticated` | No valid admin session (sign in again) |
+| 401 | `invalid_credentials`, `mfa_required` | Wrong username, password or code, or a locked account (same answer); a code is needed |
+| 403 | `forbidden` | The viewer role can't make changes |
+| 404 | `not_found` | Outside the admin network allowlist |
+| 409 | `domain_exists`, `domain_in_use`, `backup_running` | Conflicts |
+| 422 | `invalid_domain`, `invalid_settings`, `invalid_status` | Validation (the message says what to fix) |
+| 503 | `mfa_unavailable`, `backups_unavailable` | `TEMPORA_ADMIN_KEY` not configured; backups not configured |
+
 ## Error codes
 
 | HTTP | `code` | Meaning |

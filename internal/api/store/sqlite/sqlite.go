@@ -37,6 +37,9 @@ type Store struct {
 // New wraps an open database. Migrations must already be applied.
 func New(db *sqlitedb.DB) *Store { return &Store{db: db} }
 
+// DB returns the underlying database (for backups and statistics).
+func (s *Store) DB() *sqlitedb.DB { return s.db }
+
 func ms(t time.Time) int64 { return t.UnixMilli() }
 
 func fromMs(v int64) time.Time { return time.UnixMilli(v).UTC() }

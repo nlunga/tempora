@@ -1,10 +1,12 @@
 # Managing receiving domains
 
-Tempora serves several receiving domains at once. Domains are managed with
-the `tempora-api` admin CLI inside the api container. Running it requires
-shell access to the host; the web admin interface arrives in Phase 8 and
-uses the same services. Every change is recorded in the audit log and takes
-effect immediately, with no restart.
+Tempora serves several receiving domains at once. Manage them in the admin
+console (`/admin` → *Domains*: enable/disable, visitor selection, accepting
+mail, DNS check, add, remove; see [ADMIN_MANUAL.md](ADMIN_MANUAL.md)) or
+with the `tempora-api` CLI inside the api container, which also covers
+weights, per-domain size limits and the preferred domain. Both use the same
+services. Every change is recorded in the audit log with the
+administrator's name and takes effect immediately, with no restart.
 
 ```sh
 make domains ARGS="list"                       # shortcut for:
@@ -111,5 +113,5 @@ days).
 tempora-api audit --limit=50
 ```
 
-Records who (`--actor`, default `cli`), what, which domain and the changed
+Or *Activity* in the admin console, filterable by actor and action. Records who (`--actor`, default `cli`), what, which domain and the changed
 values. Secrets and message content are never recorded.

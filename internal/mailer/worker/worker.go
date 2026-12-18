@@ -23,6 +23,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nlunga/tempora/internal/mailer/stats"
+
 	"github.com/nlunga/tempora/internal/contract"
 	"github.com/nlunga/tempora/internal/mailer/apiclient"
 	"github.com/nlunga/tempora/internal/mailer/parse"
@@ -44,6 +46,7 @@ type Config struct {
 	MaxBackoff    time.Duration
 	PollInterval  time.Duration
 	UploadTimeout time.Duration
+	Stats         *stats.Stats // optional
 }
 
 // Pool processes jobs.
@@ -191,23 +194,27 @@ func (p *Pool) process(ctx context.Context, job queue.Job) error {
 		if err := p.queue.Delivered(ctx, job.ID, res.ID, now); err != nil {
 			return err
 		}
+		p.cfg.Stats.Delivery(stats.Delivered, now.Sub(job.ReceivedAt))
 		log.Info("message delivered", "duplicate", res.Duplicate)
 	case outDropped:
 		if err := p.queue.Dropped(ctx, job.ID, "recipient no longer accepts mail", now); err != nil {
 			return err
 		}
+		p.cfg.Stats.Delivery(stats.Dropped, 0)
 		log.Info("message dropped: recipient no longer accepts mail")
 	case outRetry:
 		delay := p.backoff(job.Attempts)
 		if err := p.queue.Retry(ctx, job.ID, err.Error(), now.Add(delay), now); err != nil {
 			return err
 		}
+		p.cfg.Stats.Delivery(stats.Retried, 0)
 		log.Warn("delivery failed; will retry", "error", err, "retry_in", delay.String())
 		return nil
 	case outFailed:
 		if err := p.queue.Failed(ctx, job.ID, err.Error(), now); err != nil {
 			return err
 		}
+		p.cfg.Stats.Delivery(stats.Failed, 0)
 		log.Error("delivery failed permanently; kept for recovery", "error", err)
 		return nil
 	}

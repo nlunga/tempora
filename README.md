@@ -35,6 +35,15 @@ make ps             # all four services should report "healthy"
 make smoke          # probes the running stack
 ```
 
+Create the first administrator, then sign in at `/admin`:
+
+```sh
+make admin ARGS="users add alice --role=admin"   # prints a generated password once
+```
+
+Upgrading an existing checkout: run `make secrets` once to add
+`secrets/admin_key` (existing secrets are kept).
+
 Defaults publish ports 80, 443 and 25. To avoid clashes locally, set e.g.
 `TEMPORA_HTTP_PORT=8088` and `TEMPORA_SMTP_PORT=2525` in `.env`, then run
 `TEMPORA_HTTP_PORT=8088 TEMPORA_SMTP_PORT=2525 make smoke`.
@@ -64,10 +73,12 @@ CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 | Document | Contents |
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, networks, boundaries, security model |
-| [API_REFERENCE.md](docs/API_REFERENCE.md) | Public API (spec: [api/openapi.yaml](api/openapi.yaml)) |
+| [API_REFERENCE.md](docs/API_REFERENCE.md) | Public and administration API (spec: [api/openapi.yaml](api/openapi.yaml)) |
 | [DATABASE.md](docs/DATABASE.md) | Schema, indexes, retention |
 | [EMAIL_PIPELINE.md](docs/EMAIL_PIPELINE.md) | Receiving mail: guarantees, limits, queue operations, recovery |
 | [EMAIL_PREVIEW_SECURITY.md](docs/EMAIL_PREVIEW_SECURITY.md) | HTML email isolation: preview origin, tickets, sanitiser, CSP, sandbox |
+| [ADMIN_MANUAL.md](docs/ADMIN_MANUAL.md) | Administrator accounts, MFA, the `/admin` console, runtime settings, emergency procedures |
+| [MONITORING.md](docs/MONITORING.md) | Metrics, alerts and webhook, Prometheus endpoints, backups and restore |
 | [DOMAINS.md](docs/DOMAINS.md) | Managing receiving domains, rotation, health |
 | [DNS_SETUP.md](docs/DNS_SETUP.md) | DNS records per domain; inbound vs outbound requirements |
 | [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Every configuration option |

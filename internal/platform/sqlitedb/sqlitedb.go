@@ -172,3 +172,17 @@ func (db *DB) Status(ctx context.Context, migrations fs.FS) (MigrationStatus, er
 	st.Current, err = p.GetDBVersion(ctx)
 	return st, err
 }
+
+// BackupTo writes a consistent, compacted copy of the database to dest
+// (which must not exist) using VACUUM INTO. It uses its own connection:
+// the reader pool is query-only and the single writer must stay free. In
+// WAL mode the copy is a read transaction, so writers are not blocked.
+func (db *DB) BackupTo(ctx context.Context, dest string) error {
+	c, err := sql.Open("sqlite", dsn(db.path, 5*time.Second, false))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = c.Close() }()
+	_, err = c.ExecContext(ctx, `VACUUM INTO ?`, dest)
+	return err
+}

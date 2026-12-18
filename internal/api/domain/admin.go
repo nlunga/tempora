@@ -2,7 +2,6 @@ package domain
 
 import (
 	"context"
-	"errors"
 	"fmt"
 )
 
@@ -33,10 +32,10 @@ type Options struct {
 
 func (o Options) validate() error {
 	if o.Weight != nil && (*o.Weight < 0 || *o.Weight > 10000) {
-		return errors.New("weight must be between 0 and 10000")
+		return invalid("weight must be between 0 and 10000")
 	}
 	if o.MaxMessageBytes != nil && (*o.MaxMessageBytes < 0 || *o.MaxMessageBytes > 100<<20) {
-		return errors.New("max message size must be between 0 (no override) and 104857600 bytes")
+		return invalid("max message size must be between 0 (no override) and 104857600 bytes")
 	}
 	return nil
 }
@@ -130,7 +129,7 @@ func (a *Admin) Update(ctx context.Context, actor, name string, o Options) (Doma
 // mailboxes keep receiving mail unless AcceptsMail is also turned off.
 func (a *Admin) SetStatus(ctx context.Context, actor, name, status string) (Domain, error) {
 	if status != StatusActive && status != StatusDisabled {
-		return Domain{}, fmt.Errorf("invalid status %q", status)
+		return Domain{}, invalid("invalid status %q", status)
 	}
 	d, err := a.load(ctx, name)
 	if err != nil {
@@ -157,7 +156,7 @@ func (a *Admin) SetHealth(ctx context.Context, actor, name, health, detail strin
 	switch health {
 	case HealthUnknown, HealthHealthy, HealthDegraded, HealthFailing:
 	default:
-		return Domain{}, fmt.Errorf("invalid health %q", health)
+		return Domain{}, invalid("invalid health %q", health)
 	}
 	d, err := a.load(ctx, name)
 	if err != nil {

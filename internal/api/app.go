@@ -7,8 +7,15 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
-	"sync/atomic"
 	"time"
+
+	"github.com/nlunga/tempora/internal/api/alerts"
+	"github.com/nlunga/tempora/internal/api/backup"
+	"github.com/nlunga/tempora/internal/api/monitor"
+	"github.com/nlunga/tempora/internal/platform/logring"
+	"github.com/nlunga/tempora/internal/platform/metrics"
+
+	"github.com/nlunga/tempora/internal/api/admin"
 
 	"github.com/nlunga/tempora/internal/api/events"
 
@@ -78,13 +85,27 @@ type Services struct {
 	Health   *domainhealth.Checker
 	// HealthChecks reports whether automatic DNS checks are enabled.
 	HealthChecks bool
+	// Accounts manages administrator accounts and sessions.
+	Accounts *admin.Service
+	// Backups copies the database on a schedule and on demand.
+	Backups *backup.Service
 }
 
 // NewServices builds the services over a store.
-func NewServices(store *sqlite.Store, cfg Config) *Services {
+func NewServices(store *sqlite.Store, cfg Config, logger *slog.Logger) (*Services, error) {
 	auditLog := audit.New(store)
+	accounts, err := admin.New(store, auditLog, admin.Config{
+		IdleTimeout: cfg.AdminIdleTimeout, AbsoluteTimeout: cfg.AdminSessionLifetime,
+		MaxFailures: admin.DefaultConfig.MaxFailures, LockoutDuration: admin.DefaultConfig.LockoutDuration,
+	}, cfg.AdminKey)
+	if err != nil {
+		return nil, fmt.Errorf("TEMPORA_ADMIN_KEY: %w", err)
+	}
 	set := settings.New(store, auditLog, store, domain.Settings{
 		UserSelection: cfg.DomainUserSelection, Strategy: cfg.DomainStrategy, Preferred: cfg.DomainPreferred,
+	}).WithMailboxDefaults(settings.Mailbox{
+		Lifetime: cfg.MailboxLifetime, MaxLifetime: cfg.MailboxMaxLifetime, MaxExtensions: cfg.MailboxMaxExtension,
+		MaxPerClient: cfg.MaxMailboxesPerClient, GenerationEnabled: cfg.GenerationEnabled,
 	})
 	domains := domain.NewService(store, set, rand.IntN)
 	return &Services{
@@ -92,12 +113,18 @@ func NewServices(store *sqlite.Store, cfg Config) *Services {
 		Admin:        domain.NewAdmin(domains, auditLog),
 		Health:       domainhealth.NewChecker(net.DefaultResolver, domainhealth.Config{MXHosts: cfg.ExpectedMX, PublicIPs: cfg.PublicIPs}),
 		HealthChecks: cfg.HealthChecks,
-	}
+		Accounts:     accounts,
+		Backups: backup.New(store.DB(), store, auditLog, backup.Config{Dir: cfg.BackupDir, Interval: cfg.BackupInterval, Keep: cfg.BackupKeep},
+			logger.With("worker", "backup")),
+	}, nil
 }
 
 // Run starts the public and internal listeners and background workers, and
 // blocks until ctx is cancelled or a component fails.
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
+	// Warnings and errors are also kept in memory for the admin console.
+	logs := logring.New(500)
+	logger = slog.New(logring.Wrap(logger.Handler(), logs, slog.LevelWarn))
 	db, err := OpenDatabase(ctx, cfg, logger)
 	if err != nil {
 		return err
@@ -107,7 +134,10 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			logger.Error("closing database", "error", err)
 		}
 	}()
-	svc := NewServices(sqlite.New(db), cfg)
+	svc, err := NewServices(sqlite.New(db), cfg, logger)
+	if err != nil {
+		return err
+	}
 	store, domains := svc.Store, svc.Domains
 	created, err := domains.Bootstrap(ctx, cfg.Domains)
 	if err != nil {
@@ -133,14 +163,11 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	mailboxes := mailbox.NewService(store, domains, keys, mailbox.Config{
 		Lifetime: cfg.MailboxLifetime, MaxLifetime: cfg.MailboxMaxLifetime,
 		MaxExtensions: cfg.MailboxMaxExtension, LocalPartLength: cfg.LocalPartLength,
-	})
+	}).WithPolicy(svc.Settings)
 	resolver, err := clientip.New(cfg.TrustedProxies)
 	if err != nil {
 		return err
 	}
-	generation := &atomic.Bool{}
-	generation.Store(cfg.GenerationEnabled)
-
 	files, err := attachments.New(cfg.AttachmentDir)
 	if err != nil {
 		return err
@@ -165,13 +192,18 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		Limits: httpapi.Limits{
 			CreatePerHour: cfg.CreatePerHour, CreateBurst: cfg.CreateBurst,
 			APIPerMinute: cfg.APIPerMinute, AuthFailuresPerMinute: cfg.AuthFailuresPerMinute,
-			MaxMailboxesPerClient: cfg.MaxMailboxesPerClient, MaxTrackedClients: 100_000,
+			MaxTrackedClients: 100_000,
 		},
-		GenerationEnabled: generation,
+		Runtime: svc.Settings,
 		Events: events.New(events.Limits{
 			MaxSubscribers: 2000, MaxPerClient: 6, MailboxesPerSub: 20, SubscriberBacklog: 16,
 		}),
 	}
+	registry := metrics.New()
+	deps.Registry, deps.Metrics = registry, httpapi.NewMetrics(registry)
+	registry.NewGaugeFunc("tempora_api_live_streams", "Open live-update streams.", func() float64 {
+		return float64(deps.Events.Subscribers())
+	})
 	var previews *preview.Tickets
 	if cfg.PreviewOrigin != "" {
 		previews = preview.NewTickets(10_000, nil)
@@ -192,6 +224,49 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			return files.SweepOrphans(ctx, 10*time.Minute, now, store.AttachmentExists)
 		},
 	}, logger.With("worker", "retention"))
+
+	backups := svc.Backups
+	if cfg.BackupInterval == 0 {
+		logger.Warn("TEMPORA_BACKUP_INTERVAL=0: scheduled database backups are disabled")
+	}
+	var mailerClient *monitor.MailerClient
+	if cfg.MailerStatusURL != "" {
+		mailerClient = monitor.NewMailerClient(cfg.MailerStatusURL, cfg.InternalToken)
+	}
+	checks := []monitor.Checker{}
+	for _, c := range deps.Checks {
+		checks = append(checks, c)
+	}
+	mon := monitor.New(monitor.Sources{
+		Version: Version, Checks: checks, Counts: store.OperationalCounts, DB: db,
+		Schema: func(ctx context.Context) (sqlitedb.MigrationStatus, error) {
+			return db.Status(ctx, sqlite.Migrations())
+		},
+		DataDir: cfg.DataDir, Retention: worker.Last, Mailer: mailerClient,
+		Traffic: deps.Metrics.Snapshot, Streams: deps.Events.Subscribers, Domains: svc.Admin.List,
+		Backup: backups.Status, Generation: svc.Settings.GenerationEnabled,
+	})
+	alertEngine := alerts.New(alerts.Thresholds{
+		QueueDepth: cfg.Thresholds.QueueDepth, QueueAge: cfg.Thresholds.QueueAge,
+		DiskFreePercent: cfg.Thresholds.DiskFreePercent, ErrorRatePercent: cfg.Thresholds.ErrorRatePercent,
+		SMTPRejectRatio: cfg.Thresholds.SMTPRejectRatio, BackupMaxAge: cfg.Thresholds.BackupMaxAge,
+		AuthFailures: cfg.Thresholds.AuthFailures,
+	}, cfg.AlertWebhookURL, logger.With("component", "alerts"))
+	deps.Admin = &httpapi.AdminDeps{
+		Accounts: svc.Accounts, Domains: svc.Admin, Health: svc.Health, HealthStore: store,
+		Settings: svc.Settings, Audit: svc.Audit, Monitor: mon, Alerts: alertEngine, Backups: backups, Logs: logs,
+		Networks: cfg.AdminNetworks, LoginPerMinute: cfg.AdminLoginPerMinute,
+		Fixed: map[string]any{
+			"max_message_bytes": cfg.MaxMessageBytes, "max_attachment_bytes": cfg.MaxAttachmentBytes,
+			"max_attachments": cfg.MaxAttachments, "create_per_hour": cfg.CreatePerHour, "create_burst": cfg.CreateBurst,
+			"api_per_minute": cfg.APIPerMinute, "auth_failures_per_minute": cfg.AuthFailuresPerMinute,
+			"tombstone_retention_seconds": int64(cfg.TombstoneRetention / time.Second),
+			"mfa_available":               cfg.AdminKey != "", "admin_networks_restricted": len(cfg.AdminNetworks) > 0,
+		},
+	}
+	if cfg.AdminKey == "" {
+		logger.Warn("TEMPORA_ADMIN_KEY is not set: administrator MFA cannot be enabled")
+	}
 
 	public := httpx.NewServer(cfg.PublicAddr, httpapi.Public(deps), logger.With("listener", "public"))
 	// Live streams never finish on their own; end them when shutdown starts
@@ -214,6 +289,8 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	g.Go(func() error { return httpx.Serve(gctx, public, cfg.ShutdownGrace, logger) })
 	g.Go(func() error { return httpx.Serve(gctx, internal, cfg.ShutdownGrace, logger) })
 	g.Go(func() error { worker.Run(gctx); return nil })
+	g.Go(func() error { backups.Schedule(gctx); return nil })
+	g.Go(func() error { alertEngine.Run(gctx, cfg.AlertInterval, mon.Overview); return nil })
 	if cfg.HealthChecks {
 		health := domainhealth.NewWorker(svc.Health, store, logger.With("worker", "domain_health"),
 			cfg.HealthInterval, cfg.HealthHistory)
