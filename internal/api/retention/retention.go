@@ -25,12 +25,19 @@ type Config struct {
 	Interval           time.Duration
 	TombstoneRetention time.Duration
 	BatchSize          int
+	// OrphanSweep deletes attachment files no longer referenced by any
+	// message (messages are deleted in SQL; their files are removed here).
+	// It walks the whole attachment directory, so it runs at most every
+	// OrphanInterval. Nil disables it.
+	OrphanSweep    func(ctx context.Context, now time.Time) (int, error)
+	OrphanInterval time.Duration
 }
 
 // Result summarises one sweep.
 type Result struct {
-	Expired int
-	Purged  int
+	Expired     int
+	Purged      int
+	OrphanFiles int
 }
 
 // Worker runs periodic retention sweeps.
@@ -39,6 +46,8 @@ type Worker struct {
 	cfg    Config
 	logger *slog.Logger
 	now    func() time.Time
+
+	lastOrphanSweep time.Time
 }
 
 // NewWorker returns a retention worker.
@@ -77,6 +86,14 @@ func (w *Worker) Sweep(ctx context.Context) (Result, error) {
 			break
 		}
 	}
+	if w.cfg.OrphanSweep != nil && now.Sub(w.lastOrphanSweep) >= w.cfg.OrphanInterval {
+		n, err := w.cfg.OrphanSweep(ctx, now)
+		r.OrphanFiles = n
+		if err != nil {
+			return r, err
+		}
+		w.lastOrphanSweep = now
+	}
 	return r, nil
 }
 
@@ -89,8 +106,8 @@ func (w *Worker) Run(ctx context.Context) {
 		switch {
 		case err != nil && ctx.Err() == nil:
 			w.logger.Error("retention sweep failed", "error", err, "expired", r.Expired, "purged", r.Purged)
-		case r.Expired > 0 || r.Purged > 0:
-			w.logger.Info("retention sweep", "expired", r.Expired, "purged", r.Purged)
+		case r.Expired > 0 || r.Purged > 0 || r.OrphanFiles > 0:
+			w.logger.Info("retention sweep", "expired", r.Expired, "purged", r.Purged, "orphan_files", r.OrphanFiles)
 		}
 		select {
 		case <-ctx.Done():

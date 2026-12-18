@@ -22,6 +22,7 @@ local development.
 | `TEMPORA_API_INTERNAL_ADDR` | `:8081` | Internal API listener (never published). |
 | `TEMPORA_API_DATA_DIR` | `./data/api` (`/data` in Docker) | Data directory. |
 | `TEMPORA_API_DB_PATH` | `$TEMPORA_API_DATA_DIR/tempora.db` | Core SQLite database. |
+| `TEMPORA_API_ATTACHMENT_DIR` | `$TEMPORA_API_DATA_DIR/attachments` | Stored attachment files (named by random keys, never by user input). |
 | `TEMPORA_API_DB_READ_CONNS` | `4` | Read-only connection pool size (1–64). |
 | `TEMPORA_MAILBOX_KEY_FILE` / `TEMPORA_MAILBOX_KEY` | — (required) | HMAC key for hashing mailbox access tokens (≥ 32 chars). Changing it invalidates existing mailboxes unless rotated (below). |
 | `TEMPORA_MAILBOX_KEY_VERSION` | `1` | Version recorded with new credentials. Increase when rotating the key. |
@@ -63,23 +64,43 @@ stored or logged.
 3. Once `TEMPORA_MAILBOX_MAX_LIFETIME` has passed, every credential using the
    old key has expired. Remove the previous key and restart.
 
+## Message limits (shared by Postfix, tempora-mailer and tempora-api)
+
+Set these to the same values for every service; `docker-compose.yml` does
+this from one `.env` entry each.
+
+| Variable | Default | Description |
+|---|---|---|
+| `TEMPORA_SMTP_MESSAGE_SIZE_LIMIT` | `10485760` | Maximum raw message size in bytes (64 KiB–100 MiB). Domains can set a lower limit (`domains update --max-size`). |
+| `TEMPORA_MAX_ATTACHMENT_BYTES` | `10485760` | Largest single decoded attachment stored. Larger ones are counted in `omitted_attachments`. |
+| `TEMPORA_MAX_ATTACHMENTS` | `20` | Attachments stored per message (0–200); extras are counted as omitted. |
+| `TEMPORA_SMTP_MAX_RECIPIENTS` | `20` | Recipients per message (Postfix and LMTP). |
+
 ## tempora-mailer
 
 | Variable | Default | Description |
 |---|---|---|
 | `TEMPORA_MAILER_HTTP_ADDR` | `:8082` | Health, readiness and authenticated status listener (internal). |
-| `TEMPORA_MAILER_DATA_DIR` | `./data/mailer` (`/data` in Docker) | Data directory. |
+| `TEMPORA_MAILER_LMTP_ADDR` | `:10024` | LMTP listener Postfix delivers accepted mail to (internal `mail` network only). |
+| `TEMPORA_MAILER_SOCKETMAP_ADDR` | `:10025` | Postfix socketmap for domain and recipient validation. |
+| `TEMPORA_MAILER_POLICY_ADDR` | `:10026` | Postfix policy service enforcing per-domain size limits. |
+| `TEMPORA_MAILER_DATA_DIR` | `./data/mailer` (`/data` in Docker) | Data directory (queue DB, spool, parser work files). |
 | `TEMPORA_MAILER_DB_PATH` | `$TEMPORA_MAILER_DATA_DIR/mailer.db` | Queue database. |
 | `TEMPORA_MAILER_SPOOL_DIR` | `$TEMPORA_MAILER_DATA_DIR/spool` | Raw message spool. |
 | `TEMPORA_API_INTERNAL_URL` | `http://127.0.0.1:8081` | Core API internal base URL (`http://api:8081` in Docker). |
 | `TEMPORA_MAILER_API_CHECK_INTERVAL` | `30s` | How often API connectivity is probed. |
+| `TEMPORA_MAILER_WORKERS` | `2` | Concurrent message processors (1–32). Set by the deployment profile. |
+| `TEMPORA_MAILER_MAX_PENDING` | `5000` | Unfinished jobs above which new mail is deferred with `452` (Postfix retries). |
+| `TEMPORA_MAILER_MAX_ATTEMPTS` | `12` | Delivery attempts to the API before a job is marked `failed` (≈ 5 h with backoff from 30 s, capped at 1 h). |
+| `TEMPORA_MAILER_JOB_RETENTION` | `24h` | How long delivered and dropped jobs are kept for inspection. |
+| `TEMPORA_MAILER_FAILED_RETENTION` | `72h` | How long failed jobs and their raw messages are kept for recovery. |
 
 ## Postfix container
 
 | Variable | Default | Description |
 |---|---|---|
 | `TEMPORA_MX_HOSTNAME` | `localhost` | SMTP hostname (banner/HELO). Must match your MX target. |
-| `TEMPORA_SMTP_MESSAGE_SIZE_LIMIT` | `10485760` | Maximum message size in bytes. |
+| `TEMPORA_MAILER_HOST` | `mailer` | Host name of tempora-mailer on the `mail` network. |
 
 ## docker compose / deployment (`.env`)
 

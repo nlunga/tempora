@@ -17,7 +17,8 @@ showq      unix  n       -       n       -       -       showq
 error      unix  -       -       n       -       -       error
 retry      unix  -       -       n       -       -       error
 discard    unix  -       -       n       -       -       discard
-lmtp       unix  -       -       n       -       -       lmtp
+# Bounded concurrent deliveries to tempora-mailer.
+lmtp       unix  -       -       n       -       10      lmtp
 anvil      unix  -       -       n       -       1       anvil
 scache     unix  -       -       n       -       1       scache
 postlog    unix-dgram n  -       n       -       1       postlogd

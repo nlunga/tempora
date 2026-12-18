@@ -38,7 +38,9 @@ type Attachment struct {
 	Filename    string
 	ContentType string
 	SizeBytes   int64
-	IsInline    bool
+	// ContentID lets HTML bodies reference inline parts as "cid:<id>".
+	ContentID string
+	IsInline  bool
 }
 
 // Message is the full view of one message. The HTML body is deliberately
@@ -51,6 +53,29 @@ type Message struct {
 	TextBody    string
 	HasHTML     bool
 	Attachments []Attachment
+	// OmittedAttachments counts attachments not stored (size/count limits).
+	OmittedAttachments int
+}
+
+// StoredAttachment is attachment metadata plus where its content lives,
+// used by the download path.
+type StoredAttachment struct {
+	Attachment
+	MessageID  string
+	StorageKey string
+}
+
+// NewAttachment is an attachment whose content is already written to
+// attachment storage under StorageKey.
+type NewAttachment struct {
+	ID          string
+	Filename    string
+	ContentType string
+	SizeBytes   int64
+	StorageKey  string
+	SHA256      string
+	ContentID   string
+	IsInline    bool
 }
 
 // New is a parsed message to be stored (used by the ingest path).
@@ -69,6 +94,9 @@ type New struct {
 	SentAt          *time.Time
 	ReceivedAt      time.Time
 	SizeBytes       int64
+	Attachments     []NewAttachment
+	// OmittedAttachments counts attachments not stored (size/count limits).
+	OmittedAttachments int
 }
 
 // Sort orders.
@@ -110,4 +138,11 @@ type Store interface {
 	// m.ReceivedAt (else ErrMailboxInactive); a duplicate ingest key returns
 	// the existing message ID with duplicate=true.
 	InsertMessage(ctx context.Context, m New) (id string, duplicate bool, err error)
+	// MessageByIngestKey returns the ID of an already stored message.
+	MessageByIngestKey(ctx context.Context, mailboxID, ingestKey string) (string, error)
+	// GetAttachment returns an attachment and the mailbox owning it.
+	GetAttachment(ctx context.Context, attachmentID string) (a StoredAttachment, mailboxID string, err error)
 }
+
+// ErrAttachmentNotFound is returned for unknown attachments.
+var ErrAttachmentNotFound = errors.New("attachment not found")

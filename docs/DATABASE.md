@@ -112,7 +112,8 @@ The keyed hash of each mailbox's access token.
 | `sent_at` | INTEGER NULL | from the Date header |
 | `received_at` | INTEGER | |
 | `size_bytes` | INTEGER | ≥ 0 |
-| `has_attachments`, `is_read` | INTEGER (bool) | |
+| `has_attachments`, `is_read` | INTEGER (bool) | `has_attachments` counts non-inline and omitted attachments |
+| `omitted_attachments` | INTEGER | ≥ 0; attachments not stored because of size/count limits |
 
 - **Indexes:** UNIQUE(`address_id`, `ingest_key`) makes redelivery idempotent;
   (`address_id`, `received_at` DESC, `id` DESC) for keyset pagination.
@@ -133,11 +134,15 @@ The keyed hash of each mailbox's access token.
 | `sha256` | TEXT | |
 | `content_id` | TEXT NULL | for inline `cid:` images |
 | `is_inline` | INTEGER (bool) | |
+| `position` | INTEGER | ≥ 0; order within the original message |
 | `created_at` | INTEGER | |
 
 - **Indexes:** (`message_id`), UNIQUE(`storage_key`).
 - **Retention:** tied to its message. Files on disk whose rows are gone are
-  removed by the orphan sweeper *(Phase 5)*.
+  removed by the orphan sweep (every 15 minutes, files older than 10 minutes,
+  run by the retention worker).
+- **Files:** `TEMPORA_API_ATTACHMENT_DIR/<key[0:2]>/<key>`, written to a
+  temporary file, fsynced and renamed before the row is committed.
 
 ### `domain_health_events`
 One row per health **status change** (not per check).
@@ -183,17 +188,22 @@ Privileged configuration changes.
 
 ### `ingest_jobs`
 
+One row per (message, recipient).
+
 | Column | Notes |
 |---|---|
 | `id` | PK |
-| `ingest_key` | UNIQUE idempotency key |
-| `recipient`, `spool_path`, `size_bytes`, `sha256` | spooled raw message |
-| `state` | `queued` \| `processing` \| `retry` \| `delivered` \| `failed` |
-| `attempts`, `next_attempt_at`, `last_error` | retry bookkeeping |
-| `created_at`, `updated_at` | |
+| `queue_key` | UNIQUE: `sha256:recipient`, so a Postfix redelivery adds nothing |
+| `recipient`, `spool_path`, `size_bytes`, `sha256` | spooled raw message (shared by its recipients) |
+| `state` | `queued` \| `processing` \| `retry` \| `delivered` \| `dropped` \| `failed` |
+| `attempts`, `next_attempt_at`, `locked_until`, `last_error` | lease and retry bookkeeping |
+| `message_id` | stored message ID once delivered |
+| `received_at`, `created_at`, `updated_at` | |
 
-- **Indexes:** (`state`, `next_attempt_at`), (`updated_at`).
-- **Retention:** completed jobs are removed after 7 days *(Phase 5)*.
+- **Indexes:** (`state`, `next_attempt_at`), (`updated_at`), (`spool_path`).
+- **Retention:** delivered and dropped jobs after `TEMPORA_MAILER_JOB_RETENTION`
+  (24 h), failed jobs after `TEMPORA_MAILER_FAILED_RETENTION` (72 h). A spool
+  file is removed once no unfinished or failed job references it.
 
 ## Retention worker
 

@@ -39,6 +39,12 @@ type Config struct {
 	TombstoneRetention  time.Duration
 	RetentionInterval   time.Duration
 
+	// Message ingestion
+	AttachmentDir      string
+	MaxMessageBytes    int64
+	MaxAttachmentBytes int64
+	MaxAttachments     int
+
 	// Domains
 	Domains             []string
 	DomainUserSelection bool
@@ -100,6 +106,10 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		MaxMailboxesPerClient: l.Int("TEMPORA_MAILBOX_MAX_PER_CLIENT", 5, 1, maxCookieMailboxesHint),
 	}
 	c.DBPath = l.String("TEMPORA_API_DB_PATH", filepath.Join(c.DataDir, "tempora.db"))
+	c.AttachmentDir = l.String("TEMPORA_API_ATTACHMENT_DIR", filepath.Join(c.DataDir, "attachments"))
+	c.MaxMessageBytes = int64(l.Int("TEMPORA_SMTP_MESSAGE_SIZE_LIMIT", 10<<20, 64<<10, 100<<20))
+	c.MaxAttachmentBytes = int64(l.Int("TEMPORA_MAX_ATTACHMENT_BYTES", 10<<20, 1<<10, 100<<20))
+	c.MaxAttachments = l.Int("TEMPORA_MAX_ATTACHMENTS", 20, 0, 200)
 
 	var errs []error
 	for _, raw := range splitList(l.String("TEMPORA_DOMAINS", "")) {

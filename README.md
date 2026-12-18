@@ -4,9 +4,9 @@ Tempora is a privacy-first disposable email platform: visit the site, get an
 instant temporary address, and receive genuine email in a live inbox that
 expires automatically.
 
-> **Status: under active development (Phase 4 of 13 complete).**
-> The foundation and the secure mailbox API are in place; real email
-> reception and the product UI are being built phase by phase. See [CHECKLIST.md](CHECKLIST.md)
+> **Status: under active development (Phase 5 of 13 complete).**
+> The foundation, the secure mailbox API and real email reception are in
+> place; the product UI is being built phase by phase. See [CHECKLIST.md](CHECKLIST.md)
 > for exactly what is implemented and verified.
 
 ## Architecture at a glance
@@ -65,6 +65,7 @@ CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, networks, boundaries, security model |
 | [API_REFERENCE.md](docs/API_REFERENCE.md) | Public API (spec: [api/openapi.yaml](api/openapi.yaml)) |
 | [DATABASE.md](docs/DATABASE.md) | Schema, indexes, retention |
+| [EMAIL_PIPELINE.md](docs/EMAIL_PIPELINE.md) | Receiving mail: guarantees, limits, queue operations, recovery |
 | [DOMAINS.md](docs/DOMAINS.md) | Managing receiving domains, rotation, health |
 | [DNS_SETUP.md](docs/DNS_SETUP.md) | DNS records per domain; inbound vs outbound requirements |
 | [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Every configuration option |

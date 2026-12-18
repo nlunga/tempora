@@ -37,6 +37,7 @@ type attachmentJSON struct {
 	Filename    string `json:"filename"`
 	ContentType string `json:"content_type"`
 	SizeBytes   int64  `json:"size_bytes"`
+	ContentID   string `json:"content_id,omitempty"`
 	IsInline    bool   `json:"is_inline"`
 }
 
@@ -48,6 +49,8 @@ type messageJSON struct {
 	TextBody    string           `json:"text_body"`
 	HasHTML     bool             `json:"has_html"`
 	Attachments []attachmentJSON `json:"attachments"`
+	// OmittedAttachments counts attachments not stored (too large / too many).
+	OmittedAttachments int `json:"omitted_attachments"`
 }
 
 func summaryView(m message.Summary) summaryJSON {
@@ -155,41 +158,49 @@ func (a *api) bulkDelete(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"data": map[string]int{"deleted": n}})
 }
 
-// authorizeMessage resolves the owning mailbox of a message and authorizes
-// it with the client's cookie for that mailbox. A message that does not
-// exist and one the client cannot access produce the same 404.
-func (a *api) authorizeMessage(w http.ResponseWriter, r *http.Request) (mailboxID, messageID string, ok bool) {
-	messageID = r.PathValue("id")
+// authorizeOwned authorizes access to a resource that belongs to a
+// mailbox: owner resolves the resource's mailbox, then the client's cookie
+// for that mailbox is checked. A resource that does not exist and one the
+// client cannot access produce the same 404.
+func (a *api) authorizeOwned(w http.ResponseWriter, r *http.Request, id, code, msg string,
+	owner func() (string, error), missing error) (mailboxID string, ok bool) {
 	notFound := func() {
 		a.authFailures.Allow(a.clientIP.Key(r))
-		httpx.Error(w, r, http.StatusNotFound, "message_not_found", "Message not found.")
+		httpx.Error(w, r, http.StatusNotFound, code, msg)
 	}
-	if !ids.Valid(messageID) {
+	if !ids.Valid(id) {
 		notFound()
-		return "", "", false
+		return "", false
 	}
 	if a.authFailures.Exhausted(a.clientIP.Key(r)) {
 		tooMany(w, r, time.Minute, "Too many failed attempts. Please wait and try again.")
-		return "", "", false
+		return "", false
 	}
-	owner, err := a.messages.MessageMailbox(r.Context(), messageID)
-	if errors.Is(err, message.ErrNotFound) {
+	mailboxID, err := owner()
+	if errors.Is(err, missing) {
 		notFound()
-		return "", "", false
+		return "", false
 	}
 	if err != nil {
-		a.internalError(w, r, "resolve message owner", err)
-		return "", "", false
+		a.internalError(w, r, "resolve owner", err)
+		return "", false
 	}
-	if _, present := a.cookies.token(r, owner); !present {
+	if _, present := a.cookies.token(r, mailboxID); !present {
 		notFound()
-		return "", "", false
+		return "", false
 	}
-	m, _, ok := a.authorize(w, r, owner)
+	m, _, ok := a.authorize(w, r, mailboxID)
 	if !ok {
-		return "", "", false
+		return "", false
 	}
-	return m.ID, messageID, true
+	return m.ID, true
+}
+
+func (a *api) authorizeMessage(w http.ResponseWriter, r *http.Request) (mailboxID, messageID string, ok bool) {
+	messageID = r.PathValue("id")
+	mailboxID, ok = a.authorizeOwned(w, r, messageID, "message_not_found", "Message not found.",
+		func() (string, error) { return a.messages.MessageMailbox(r.Context(), messageID) }, message.ErrNotFound)
+	return mailboxID, messageID, ok
 }
 
 // GET /api/v1/messages/{id}
@@ -217,6 +228,7 @@ func (a *api) getMessage(w http.ResponseWriter, r *http.Request) {
 	view := messageJSON{
 		summaryJSON: summaryView(msg.Summary), MailboxID: mailboxID, ToAddress: msg.ToAddress,
 		TextBody: msg.TextBody, HasHTML: msg.HasHTML, Attachments: make([]attachmentJSON, 0, len(msg.Attachments)),
+		OmittedAttachments: msg.OmittedAttachments,
 	}
 	if msg.SentAt != nil {
 		s := ts(*msg.SentAt)
@@ -224,7 +236,8 @@ func (a *api) getMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, at := range msg.Attachments {
 		view.Attachments = append(view.Attachments, attachmentJSON{
-			ID: at.ID, Filename: at.Filename, ContentType: at.ContentType, SizeBytes: at.SizeBytes, IsInline: at.IsInline,
+			ID: at.ID, Filename: at.Filename, ContentType: at.ContentType, SizeBytes: at.SizeBytes,
+			ContentID: at.ContentID, IsInline: at.IsInline,
 		})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"data": view})

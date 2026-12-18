@@ -396,6 +396,42 @@ paths:
         "410": { $ref: "#/components/responses/MailboxExpired" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /attachments/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    get:
+      tags: [Messages]
+      operationId: downloadAttachment
+      summary: Download an attachment
+      description: |
+        Streams the file (supports `Range`). Always sent as
+        `Content-Disposition: attachment` with a sandbox CSP. Types that a
+        browser could render or execute (HTML, SVG, XML, scripts, unknown)
+        are served as `application/octet-stream`.
+      security:
+        - mailboxCookie: []
+      responses:
+        "200":
+          description: File content.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: "`attachment; filename=...` (RFC 2231-encoded when non-ASCII)"
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206": { description: Partial content (range request). }
+        "404":
+          description: "`attachment_not_found` — unknown or not authorized (indistinguishable by design)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
 components:
   securitySchemes:
     mailboxCookie:
@@ -461,13 +497,20 @@ components:
         filename: { type: string }
         content_type: { type: string }
         size_bytes: { type: integer }
+        content_id:
+          type: string
+          description: Content-ID (without angle brackets) that HTML bodies use to reference this part as cid:<content_id>. Omitted when absent.
         is_inline: { type: boolean }
     Message:
       allOf:
         - $ref: "#/components/schemas/MessageSummary"
         - type: object
-          required: [mailbox_id, to_address, sent_at, text_body, has_html, attachments]
+          required: [mailbox_id, to_address, sent_at, text_body, has_html, attachments, omitted_attachments]
           properties:
+            omitted_attachments:
+              type: integer
+              minimum: 0
+              description: Attachments not stored because they exceeded the size or count limits.
             mailbox_id: { $ref: "#/components/schemas/Id" }
             to_address: { type: string }
             sent_at:
