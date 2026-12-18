@@ -42,6 +42,7 @@ services:
       target: web
       args:
         VERSION: ${TEMPORA_VERSION:-dev}
+        TEMPORA_ABUSE_EMAIL: ${TEMPORA_ABUSE_EMAIL:-}
     image: ${TEMPORA_IMAGE_PREFIX:-tempora}/web:${TEMPORA_VERSION:-dev}
     read_only: true
     ports:

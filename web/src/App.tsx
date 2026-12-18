@@ -1,64 +1,48 @@
-import { CircleCheck, CircleX, LoaderCircle } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { ApiError, apiRequest, type ReadyStatus } from './lib/api'
+import { useEffect } from 'react'
+import { SiteFooter, SiteHeader } from './components/SiteChrome'
+import { ConfirmProvider, ToastProvider } from './components/ui'
+import { matchRoute, useLocationPath } from './lib/router'
+import { Docs, NotFound } from './pages/Docs'
+import { Home } from './pages/Home'
+import { Abuse, Privacy, Terms } from './pages/Legal'
 
-type State =
-  | { kind: 'loading' }
-  | { kind: 'ok'; ready: ReadyStatus }
-  | { kind: 'error'; message: string }
+const TITLES: Record<string, string> = {
+  privacy: 'Privacy policy',
+  terms: 'Terms of service',
+  abuse: 'Report abuse',
+  docs: 'Documentation',
+  'not-found': 'Page not found',
+}
 
-// Foundation screen: proves the frontend reaches the core backend through
-// the documented API. Replaced by the product homepage in Phase 6.
 export default function App() {
-  const [state, setState] = useState<State>({ kind: 'loading' })
+  const route = matchRoute(useLocationPath())
+  const isWorkspace = route.name === 'home' || route.name === 'message'
 
   useEffect(() => {
-    const ctrl = new AbortController()
-    apiRequest<ReadyStatus>('/ready', { signal: ctrl.signal })
-      .then((ready) => setState({ kind: 'ok', ready }))
-      .catch((e: unknown) => {
-        if (ctrl.signal.aborted) return
-        // A 503 still carries a readiness body, but we surface it as an error state.
-        setState({ kind: 'error', message: e instanceof ApiError ? e.message : 'Unexpected error.' })
-      })
-    return () => ctrl.abort()
-  }, [])
+    const t = TITLES[route.name]
+    if (t) document.title = `${t} — Tempora`
+  }, [route.name])
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-6 px-4">
-      <h1 className="text-4xl font-semibold tracking-tight">
-        <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">Tempora</span>
-      </h1>
-      <p className="text-zinc-600 dark:text-zinc-400">Development environment status</p>
-      <section
-        aria-live="polite"
-        className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-      >
-        {state.kind === 'loading' && (
-          <p className="flex items-center gap-2">
-            <LoaderCircle className="size-5 animate-spin" aria-hidden /> Checking core API…
-          </p>
-        )}
-        {state.kind === 'error' && (
-          <p className="flex items-center gap-2 text-red-600 dark:text-red-400">
-            <CircleX className="size-5" aria-hidden /> {state.message}
-          </p>
-        )}
-        {state.kind === 'ok' && (
-          <ul className="space-y-2">
-            {Object.entries(state.ready.checks).map(([name, result]) => (
-              <li key={name} className="flex items-center gap-2 capitalize">
-                {result === 'ok' ? (
-                  <CircleCheck className="size-5 text-green-600" aria-hidden />
-                ) : (
-                  <CircleX className="size-5 text-red-600" aria-hidden />
-                )}
-                {name}: <span className="font-medium">{result}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
+    <ToastProvider>
+      <ConfirmProvider>
+        <a
+          href="#main"
+          className="sr-only z-50 rounded-lg bg-brand-600 px-4 py-2 text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        >
+          Skip to content
+        </a>
+        <SiteHeader />
+        <main id="main">
+          {isWorkspace && <Home selectedId={route.name === 'message' ? route.messageId : null} />}
+          {route.name === 'privacy' && <Privacy />}
+          {route.name === 'terms' && <Terms />}
+          {route.name === 'abuse' && <Abuse />}
+          {route.name === 'docs' && <Docs />}
+          {route.name === 'not-found' && <NotFound />}
+        </main>
+        <SiteFooter />
+      </ConfirmProvider>
+    </ToastProvider>
   )
 }
