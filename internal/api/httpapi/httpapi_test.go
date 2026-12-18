@@ -20,6 +20,7 @@ import (
 	"github.com/nlunga/tempora/internal/api/events"
 	"github.com/nlunga/tempora/internal/api/ingest"
 	"github.com/nlunga/tempora/internal/api/message"
+	"github.com/nlunga/tempora/internal/api/preview"
 	"github.com/nlunga/tempora/internal/api/settings"
 	"github.com/nlunga/tempora/internal/contract"
 	"github.com/nlunga/tempora/internal/platform/clientip"
@@ -50,6 +51,7 @@ type server struct {
 	filesDir string
 	gen      *atomic.Bool
 	events   *events.Broker
+	deps     Deps
 }
 
 // testIngestLimits are small so limit tests stay fast.
@@ -72,9 +74,11 @@ func newServer(t *testing.T, secure bool, limits Limits, checks ...ReadinessChec
 		Mailboxes: env.Mailboxes, Domains: env.Domains, Messages: env.Store, ClientIP: resolver,
 		SecureCookie: secure, Limits: limits, GenerationEnabled: gen, Now: env.Clock.Now,
 		Attachments: files, Ingest: ingest.New(env.Store, files, testIngestLimits).WithClock(env.Clock.Now),
-		Events: events.New(events.Limits{MaxSubscribers: 10, MaxPerClient: 2, MailboxesPerSub: 10, SubscriberBacklog: 8}),
+		Events:   events.New(events.Limits{MaxSubscribers: 10, MaxPerClient: 2, MailboxesPerSub: 10, SubscriberBacklog: 8}),
+		Previews: preview.NewTickets(100, env.Clock.Now), PreviewOrigin: "https://preview.test",
 	}
-	return &server{env: env, handler: Public(deps), internal: Internal(deps), files: files, filesDir: filesDir, gen: gen, events: deps.Events}
+	return &server{env: env, handler: Public(deps), internal: Internal(deps), files: files, filesDir: filesDir, gen: gen,
+		events: deps.Events, deps: deps}
 }
 
 // browser simulates a user agent: it stores cookies from Set-Cookie and

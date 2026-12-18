@@ -129,6 +129,21 @@ func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter 
 // access-log line per request. Only the path is logged: query strings,
 // headers, cookies and client IPs are deliberately omitted.
 func Observe(logger *slog.Logger, next http.Handler) http.Handler {
+	return observe(logger, next, func(r *http.Request) string { return r.URL.Path })
+}
+
+// ObserveRoutes is Observe for handlers whose paths carry secrets (such
+// as preview tickets): it logs the matched route pattern, never the path.
+func ObserveRoutes(logger *slog.Logger, next http.Handler) http.Handler {
+	return observe(logger, next, func(r *http.Request) string {
+		if r.Pattern == "" {
+			return "unmatched"
+		}
+		return r.Pattern
+	})
+}
+
+func observe(logger *slog.Logger, next http.Handler, path func(*http.Request) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		id := newRequestID()
@@ -145,7 +160,7 @@ func Observe(logger *slog.Logger, next http.Handler) http.Handler {
 			logger.Info("http request",
 				"request_id", id,
 				"method", r.Method,
-				"path", r.URL.Path,
+				"path", path(r),
 				"status", rec.status,
 				"bytes", rec.bytes,
 				"duration_ms", time.Since(start).Milliseconds(),

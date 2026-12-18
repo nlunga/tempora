@@ -12,6 +12,7 @@ import (
 	"github.com/nlunga/tempora/internal/api/htmltext"
 	"github.com/nlunga/tempora/internal/contract"
 
+	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/api/message"
 	"github.com/nlunga/tempora/internal/platform/httpx"
 	"github.com/nlunga/tempora/internal/platform/ids"
@@ -173,36 +174,40 @@ func (a *api) bulkDelete(w http.ResponseWriter, r *http.Request) {
 // client cannot access produce the same 404.
 func (a *api) authorizeOwned(w http.ResponseWriter, r *http.Request, id, code, msg string,
 	owner func() (string, error), missing error) (mailboxID string, ok bool) {
+	m, ok := a.authorizeOwnedMailbox(w, r, id, code, msg, owner, missing)
+	return m.ID, ok
+}
+
+// authorizeOwnedMailbox is authorizeOwned returning the whole mailbox.
+func (a *api) authorizeOwnedMailbox(w http.ResponseWriter, r *http.Request, id, code, msg string,
+	owner func() (string, error), missing error) (mailbox.Mailbox, bool) {
 	notFound := func() {
 		a.authFailures.Allow(a.clientIP.Key(r))
 		httpx.Error(w, r, http.StatusNotFound, code, msg)
 	}
 	if !ids.Valid(id) {
 		notFound()
-		return "", false
+		return mailbox.Mailbox{}, false
 	}
 	if a.authFailures.Exhausted(a.clientIP.Key(r)) {
 		tooMany(w, r, time.Minute, "Too many failed attempts. Please wait and try again.")
-		return "", false
+		return mailbox.Mailbox{}, false
 	}
 	mailboxID, err := owner()
 	if errors.Is(err, missing) {
 		notFound()
-		return "", false
+		return mailbox.Mailbox{}, false
 	}
 	if err != nil {
 		a.internalError(w, r, "resolve owner", err)
-		return "", false
+		return mailbox.Mailbox{}, false
 	}
 	if _, present := a.cookies.token(r, mailboxID); !present {
 		notFound()
-		return "", false
+		return mailbox.Mailbox{}, false
 	}
 	m, _, ok := a.authorize(w, r, mailboxID)
-	if !ok {
-		return "", false
-	}
-	return m.ID, true
+	return m, ok
 }
 
 func (a *api) authorizeMessage(w http.ResponseWriter, r *http.Request) (mailboxID, messageID string, ok bool) {
