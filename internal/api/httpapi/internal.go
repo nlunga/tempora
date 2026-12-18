@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/nlunga/tempora/internal/api/domain"
+	"github.com/nlunga/tempora/internal/api/events"
 	"github.com/nlunga/tempora/internal/api/ingest"
 	"github.com/nlunga/tempora/internal/contract"
 	"github.com/nlunga/tempora/internal/platform/httpx"
@@ -19,6 +20,7 @@ type internalAPI struct {
 	logger  *slog.Logger
 	domains *domain.Service
 	ingest  *ingest.Service
+	events  *events.Broker
 }
 
 func (in *internalAPI) fail(w http.ResponseWriter, r *http.Request, op string, err error) {
@@ -127,6 +129,8 @@ func (in *internalAPI) messages(w http.ResponseWriter, r *http.Request) {
 	code := http.StatusCreated
 	if res.Duplicate {
 		code = http.StatusOK
+	} else {
+		publish(in.events, events.Event{Kind: events.KindMessage, MailboxID: delivery.MailboxID(), MessageID: res.ID})
 	}
 	httpx.JSON(w, code, res)
 }

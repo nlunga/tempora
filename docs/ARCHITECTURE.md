@@ -201,6 +201,41 @@ sequenceDiagram
   authorization failures, keyed by an HMAC of the IPv4 address or IPv6 /64;
   a per-browser active-mailbox cap; and an emergency generation switch.
 
+## Web application (implemented in Phase 6)
+
+A React single-page app served as static files by Caddy, with no runtime
+third-party requests (fonts are self-hosted, no analytics). It holds no
+mailbox credentials: the per-mailbox HttpOnly cookies are sent by the browser,
+and the app learns which mailboxes it has from `GET /addresses`. Session
+storage keeps only the selected mailbox id, and local storage only the theme
+choice. A small external `/theme.js` applies the theme before first paint
+because the CSP forbids inline scripts.
+
+Live updates use one Server-Sent Events stream per browser:
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as tempora-api (events broker)
+  participant M as tempora-mailer
+  B->>A: GET /api/v1/events (cookies)
+  A-->>B: ready {address_ids}
+  M->>A: POST /internal/v1/messages
+  A-->>B: message {address_id, message_id}
+  B->>A: GET /api/v1/inbox/{id}
+```
+
+- The broker is in memory (no extra infrastructure); delivery is best effort.
+  Each subscriber has a small buffer, and a slow client drops events rather
+  than blocking ingest. The client resyncs on reconnect, so a lost event only
+  delays an update.
+- Limits: 2 000 streams server-wide, 6 per client key, 20 mailboxes per
+  stream. Streams are closed on shutdown and at the earliest mailbox expiry.
+- Client (`web/src/lib/live.ts`): SSE first, with adaptive fallback to
+  15-second polling after repeated failures or a `429`, retrying SSE every
+  2 minutes. Hidden tabs disconnect after 30 s, offline devices disconnect
+  immediately, and both resync when they return.
+
 ## Preview isolation *(planned — Phase 7)*
 
 Email HTML is sanitised server-side and served from a **separate registrable

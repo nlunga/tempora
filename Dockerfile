@@ -54,7 +54,9 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
-RUN npm run build
+# Public contact address shown on the privacy, terms and abuse pages.
+ARG TEMPORA_ABUSE_EMAIL=""
+RUN VITE_TEMPORA_ABUSE_EMAIL="$TEMPORA_ABUSE_EMAIL" npm run build
 
 # ---------- Frontend + reverse proxy (Caddy, non-root, high ports) ----------
 FROM caddy:${CADDY_VERSION}-alpine AS web

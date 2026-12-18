@@ -1,22 +1,237 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter/wght.css';
 
-/* Initial Tempora design tokens. The full design system (typography
-   scale, components, dark theme switcher) is delivered in Phase 6. */
+/* Theme is chosen by a class on <html> (set before first paint by
+   /theme.js), so light, dark and "follow the system" all work. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------
+   Tempora design tokens
+   Brand: electric violet (primary) and turquoise (secondary).
+   Semantic surface/text colours switch between light and dark themes;
+   components use only the semantic names.
+   --------------------------------------------------------------------- */
 @theme {
-  --color-brand-50: oklch(0.97 0.02 285);
-  --color-brand-100: oklch(0.93 0.04 285);
-  --color-brand-500: oklch(0.55 0.22 285);
-  --color-brand-600: oklch(0.49 0.22 285);
-  --color-brand-700: oklch(0.42 0.2 285);
-  --color-accent-400: oklch(0.8 0.13 200);
-  --color-accent-500: oklch(0.72 0.13 200);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  --color-brand-50: oklch(0.97 0.02 290);
+  --color-brand-100: oklch(0.94 0.045 290);
+  --color-brand-200: oklch(0.88 0.08 290);
+  --color-brand-300: oklch(0.79 0.13 290);
+  --color-brand-400: oklch(0.68 0.19 290);
+  --color-brand-500: oklch(0.58 0.23 290);
+  --color-brand-600: oklch(0.51 0.24 290);
+  --color-brand-700: oklch(0.44 0.22 290);
+  --color-brand-800: oklch(0.37 0.18 290);
+  --color-brand-900: oklch(0.3 0.13 290);
+
+  --color-accent-300: oklch(0.88 0.1 200);
+  --color-accent-400: oklch(0.81 0.13 200);
+  --color-accent-500: oklch(0.73 0.13 205);
+  --color-accent-600: oklch(0.62 0.12 210);
+  --color-accent-700: oklch(0.52 0.1 212);
+
+  --radius-card: 1.25rem;
+  --shadow-soft: 0 1px 2px oklch(0.2 0.02 290 / 0.05), 0 8px 24px -6px oklch(0.2 0.04 290 / 0.1);
+  --shadow-lift: 0 2px 4px oklch(0.2 0.02 290 / 0.06), 0 22px 48px -12px oklch(0.25 0.08 290 / 0.22);
+
+  --animate-fade-in: fade-in 0.25s ease-out both;
+  --animate-pop: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--tm-canvas);
+  --color-surface: var(--tm-surface);
+  --color-surface-2: var(--tm-surface-2);
+  --color-line: var(--tm-line);
+  --color-line-strong: var(--tm-line-strong);
+  --color-fg: var(--tm-fg);
+  --color-fg-muted: var(--tm-fg-muted);
+  --color-fg-subtle: var(--tm-fg-subtle);
+  --color-success: var(--tm-success);
+  --color-warning: var(--tm-warning);
+  --color-danger: var(--tm-danger);
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  --tm-canvas: oklch(0.985 0.004 290);
+  --tm-surface: oklch(1 0 0);
+  --tm-surface-2: oklch(0.97 0.006 290);
+  --tm-line: oklch(0.91 0.008 290);
+  --tm-line-strong: oklch(0.84 0.012 290);
+  --tm-fg: oklch(0.21 0.02 285);
+  --tm-fg-muted: oklch(0.45 0.02 285);
+  --tm-fg-subtle: oklch(0.56 0.018 285);
+  --tm-success: oklch(0.55 0.15 155);
+  --tm-warning: oklch(0.6 0.15 70);
+  --tm-danger: oklch(0.55 0.2 25);
 }
 
-body {
-  @apply min-h-dvh bg-stone-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+.dark {
+  color-scheme: dark;
+  --tm-canvas: oklch(0.165 0.012 285);
+  --tm-surface: oklch(0.205 0.014 285);
+  --tm-surface-2: oklch(0.24 0.016 285);
+  --tm-line: oklch(0.3 0.016 285);
+  --tm-line-strong: oklch(0.38 0.02 285);
+  --tm-fg: oklch(0.96 0.006 285);
+  --tm-fg-muted: oklch(0.76 0.014 285);
+  --tm-fg-subtle: oklch(0.66 0.016 285);
+  --tm-success: oklch(0.74 0.15 155);
+  --tm-warning: oklch(0.8 0.14 75);
+  --tm-danger: oklch(0.7 0.17 25);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    @apply min-h-dvh bg-canvas font-sans text-fg antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  ::selection {
+    @apply bg-brand-200 text-brand-900;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-500;
+  }
+  h1, h2, h3 {
+    @apply tracking-tight text-balance;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-[var(--radius-card)] border border-line bg-surface shadow-[var(--shadow-soft)];
+  }
+
+  .btn {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium whitespace-nowrap
+      transition-[background-color,border-color,color,box-shadow,transform] duration-150 select-none
+      active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-sm {
+    @apply h-8 rounded-lg px-3 text-[0.8125rem];
+  }
+  .btn-primary {
+    @apply bg-brand-600 text-white shadow-sm shadow-brand-900/20 hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-400;
+  }
+  .btn-secondary {
+    @apply border border-line bg-surface text-fg shadow-xs hover:border-line-strong hover:bg-surface-2;
+  }
+  .btn-ghost {
+    @apply text-fg-muted hover:bg-surface-2 hover:text-fg;
+  }
+  .btn-danger {
+    @apply text-danger hover:bg-danger/10;
+  }
+  .btn-icon {
+    @apply size-10 px-0;
+  }
+  .btn-icon.btn-sm {
+    @apply size-8;
+  }
+
+  .input {
+    @apply h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-fg shadow-xs transition
+      placeholder:text-fg-subtle hover:border-line-strong focus:border-brand-500 focus:ring-3 focus:ring-brand-500/20 focus:outline-none;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+
+  .eyebrow {
+    @apply text-xs font-semibold tracking-[0.14em] text-brand-600 uppercase dark:text-brand-300;
+  }
+
+  .text-gradient {
+    @apply bg-gradient-to-r from-brand-600 via-brand-500 to-accent-500 bg-clip-text text-transparent
+      dark:from-brand-300 dark:via-brand-400 dark:to-accent-400;
+  }
+
+  /* Long-form pages (privacy, terms, docs). */
+  .prose-tm {
+    @apply max-w-none text-[0.95rem] leading-7 text-fg-muted;
+  }
+  .prose-tm h2 {
+    @apply mt-10 mb-3 text-xl font-semibold text-fg;
+  }
+  .prose-tm h3 {
+    @apply mt-6 mb-2 text-base font-semibold text-fg;
+  }
+  .prose-tm p, .prose-tm ul, .prose-tm ol, .prose-tm table, .prose-tm pre {
+    @apply mb-4;
+  }
+  .prose-tm ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+  .prose-tm ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+  .prose-tm a {
+    @apply font-medium text-brand-600 underline decoration-brand-300 underline-offset-2 hover:decoration-brand-600 dark:text-brand-300;
+  }
+  .prose-tm strong {
+    @apply font-semibold text-fg;
+  }
+  .prose-tm code {
+    @apply rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.85em] text-fg;
+  }
+  .prose-tm pre {
+    @apply overflow-x-auto rounded-xl border border-line bg-surface-2 p-4 text-[0.8125rem] leading-6;
+  }
+  .prose-tm pre code {
+    @apply bg-transparent p-0;
+  }
+  .prose-tm table {
+    @apply w-full text-left text-sm;
+  }
+  .prose-tm th {
+    @apply border-b border-line py-2 pr-4 font-semibold text-fg;
+  }
+  .prose-tm td {
+    @apply border-b border-line py-2 pr-4 align-top;
+  }
+}
+
+/* Decorative page backdrop: soft brand glows and a faint grid. */
+.backdrop-glow {
+  background:
+    radial-gradient(60rem 30rem at 15% -10%, oklch(0.58 0.23 290 / 0.14), transparent 60%),
+    radial-gradient(50rem 26rem at 95% 0%, oklch(0.73 0.13 205 / 0.13), transparent 60%);
+}
+.dark .backdrop-glow {
+  background:
+    radial-gradient(60rem 30rem at 15% -10%, oklch(0.58 0.23 290 / 0.22), transparent 60%),
+    radial-gradient(50rem 26rem at 95% 0%, oklch(0.73 0.13 205 / 0.14), transparent 60%);
+}
+.backdrop-grid {
+  background-image:
+    linear-gradient(to right, var(--tm-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--tm-line) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black, transparent 75%);
+  opacity: 0.55;
 }

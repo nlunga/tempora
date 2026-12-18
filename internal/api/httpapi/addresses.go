@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nlunga/tempora/internal/api/domain"
+	"github.com/nlunga/tempora/internal/api/events"
 	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/platform/httpx"
 )
@@ -181,6 +182,7 @@ func (a *api) deleteAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookies.clear(w, m.ID)
+	publish(a.events, events.Event{Kind: events.KindChanged, MailboxID: m.ID})
 	w.WriteHeader(http.StatusNoContent)
 }
 
