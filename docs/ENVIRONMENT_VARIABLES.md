@@ -26,7 +26,14 @@ local development.
 | `TEMPORA_MAILBOX_KEY_FILE` / `TEMPORA_MAILBOX_KEY` | — (required) | HMAC key for hashing mailbox access tokens (≥ 32 chars). Changing it invalidates existing mailboxes unless rotated (below). |
 | `TEMPORA_MAILBOX_KEY_VERSION` | `1` | Version recorded with new credentials. Increase when rotating the key. |
 | `TEMPORA_DOMAINS` | — | Comma-separated receiving domains created on startup if missing. Existing domains are never modified. |
-| `TEMPORA_DOMAIN_USER_SELECTION` | `true` | Allow visitors to choose a domain. |
+| `TEMPORA_DOMAIN_USER_SELECTION` | `true` | Allow visitors to choose a domain (default; `domains settings` can override). |
+| `TEMPORA_DOMAIN_STRATEGY` | `least_recently_used` | Automatic assignment: `least_recently_used`, `weighted_random` or `preferred`. |
+| `TEMPORA_DOMAIN_PREFERRED` | — | Domain used by the `preferred` strategy (required with it). |
+| `TEMPORA_DOMAIN_HEALTH_CHECKS` | `true` | Run DNS health checks. Disable only for local domains without public DNS. |
+| `TEMPORA_DOMAIN_HEALTH_INTERVAL` | `15m` | Time between checks (1m–24h). |
+| `TEMPORA_DOMAIN_HEALTH_HISTORY` | `2160h` | How long health status changes are kept (90 days). |
+| `TEMPORA_DOMAIN_EXPECTED_MX` | `TEMPORA_MX_HOSTNAME` (compose) | MX hostname(s) receiving domains must point to. When unset, MX targets are not verified. |
+| `TEMPORA_DOMAIN_PUBLIC_IPS` | — | Optional public IPs the MX hostname must resolve to. |
 | `TEMPORA_MAILBOX_LIFETIME` | `2h` | Initial lifetime and extension step (5m–7d). |
 | `TEMPORA_MAILBOX_MAX_LIFETIME` | `24h` | Hard cap from creation, including extensions. |
 | `TEMPORA_MAILBOX_MAX_EXTENSIONS` | `3` | Extensions allowed per mailbox (0–100). |

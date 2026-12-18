@@ -17,6 +17,7 @@ import (
 
 	"github.com/nlunga/tempora/internal/api/apitest"
 	"github.com/nlunga/tempora/internal/api/message"
+	"github.com/nlunga/tempora/internal/api/settings"
 	"github.com/nlunga/tempora/internal/contract"
 	"github.com/nlunga/tempora/internal/platform/clientip"
 	"github.com/nlunga/tempora/internal/platform/ids"
@@ -483,6 +484,24 @@ func TestDomainSelection(t *testing.T) {
 	if strings.Contains(b.do(t, "GET", "/api/v1/domains", nil).Body.String(), "failing") {
 		t.Fatal("public domain list exposes health details")
 	}
+}
+
+// An administrator turning off user selection takes effect on the next
+// request, without restarting the server.
+func TestDomainSelectionSettingAppliesLive(t *testing.T) {
+	s := newServer(t, false, testLimits())
+	b := s.browser("203.0.113.1")
+	off := false
+	if _, err := s.env.Settings.UpdateDomainSettings(context.Background(), "ops",
+		settings.DomainUpdate{UserSelection: &off}); err != nil {
+		t.Fatal(err)
+	}
+	d := b.do(t, "GET", "/api/v1/domains", nil).data()
+	if d["selection_enabled"] != false || len(d["domains"].([]any)) != 0 {
+		t.Fatalf("domains = %v", d)
+	}
+	expect(t, b.do(t, "POST", "/api/v1/addresses", map[string]string{"domain": "beta.test"}), 422, "domain_unavailable")
+	expect(t, b.do(t, "POST", "/api/v1/addresses", nil), 201, "")
 }
 
 // ---- inbox and messages ---------------------------------------------------

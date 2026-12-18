@@ -15,7 +15,7 @@ var (
 	// ErrNotFound is returned when a message does not exist in the mailbox.
 	ErrNotFound = errors.New("message not found")
 	// ErrMailboxInactive is returned when storing into an expired, deleted
-	// or unknown mailbox.
+	// or unknown mailbox, or one whose domain has stopped receiving.
 	ErrMailboxInactive = errors.New("mailbox is not active")
 )
 

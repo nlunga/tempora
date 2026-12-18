@@ -52,10 +52,25 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - Attachment download endpoint arrives with attachment storage in Phase 5.
 - Admin/audit/metrics tables arrive with their features (Phase 8).
 
-## Phase 4 — Multiple domain management
-- [ ] Domain CRUD, activation/deactivation, per-domain limits
-- [ ] Health checks (DNS MX/A, canary), health-aware selection, rotation strategies
-- [ ] DNS documentation
+## Phase 4 — Multiple domain management ✅
+- [x] Migration 00003: receiving switch, health-check toggle, health history, administrative audit log (down migration verified by round-trip test)
+- [x] Domain configuration: add/update/enable/disable/remove, weight, selectability, per-domain size limit, validation with clear errors
+- [x] Disable (no new addresses) vs stop receiving (reject all mail) — independently per domain
+- [x] Remove refused while any address record (incl. tombstones) references the domain
+- [x] DNS verification: MX present / not null / points at this server, MX host resolves (to expected IPs), SPF/DMARC informational
+- [x] Health worker: periodic checks, status-change history, retention purge; temporary DNS errors never fail a domain
+- [x] Health-aware selection: never disabled/non-receiving/failing; healthy before degraded; weight 0 drains from rotation
+- [x] Rotation strategies: least_recently_used, weighted_random, preferred (with fallback)
+- [x] Runtime settings (user selection, strategy, preferred) stored in DB over env defaults; apply live without restart
+- [x] Admin CLI (`tempora-api domains …`, `tempora-api audit`), every change audited
+- [x] Availability tracking: last assigned / last received per domain, active address counts
+- [x] Docs: DNS_SETUP.md (inbound vs outbound), DOMAINS.md (operations); env, database, architecture updated
+- [x] Tests: selection matrix, strategies, health checker (fake DNS), worker, settings, CLI, store; mutation checks
+
+### Notes
+- Postfix does not yet consult the domain list; recipient/domain validation and per-domain size enforcement are wired in Phase 5.
+- Admin web UI/API for domains arrives with admin authentication (Phase 8), on the same services.
+- STARTTLS certificate checks arrive with Postfix TLS configuration (deployment phase).
 
 ## Phase 5 — Real email infrastructure
 - [ ] Postfix socketmap recipient validation (fail-closed) + LMTP hand-off

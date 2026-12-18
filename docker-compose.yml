@@ -79,6 +79,12 @@ services:
       TEMPORA_MAILBOX_KEY_FILE: /run/secrets/mailbox_key
       TEMPORA_DOMAINS: ${TEMPORA_DOMAINS:-}
       TEMPORA_DOMAIN_USER_SELECTION: ${TEMPORA_DOMAIN_USER_SELECTION:-true}
+      TEMPORA_DOMAIN_STRATEGY: ${TEMPORA_DOMAIN_STRATEGY:-least_recently_used}
+      TEMPORA_DOMAIN_PREFERRED: ${TEMPORA_DOMAIN_PREFERRED:-}
+      TEMPORA_DOMAIN_HEALTH_CHECKS: ${TEMPORA_DOMAIN_HEALTH_CHECKS:-true}
+      TEMPORA_DOMAIN_HEALTH_INTERVAL: ${TEMPORA_DOMAIN_HEALTH_INTERVAL:-15m}
+      TEMPORA_DOMAIN_EXPECTED_MX: ${TEMPORA_DOMAIN_EXPECTED_MX:-${TEMPORA_MX_HOSTNAME:-}}
+      TEMPORA_DOMAIN_PUBLIC_IPS: ${TEMPORA_DOMAIN_PUBLIC_IPS:-}
       TEMPORA_MAILBOX_LIFETIME: ${TEMPORA_MAILBOX_LIFETIME:-2h}
       TEMPORA_MAILBOX_MAX_LIFETIME: ${TEMPORA_MAILBOX_MAX_LIFETIME:-24h}
       TEMPORA_MAILBOX_MAX_EXTENSIONS: ${TEMPORA_MAILBOX_MAX_EXTENSIONS:-3}
@@ -90,7 +96,8 @@ services:
     secrets: [internal_token, mailbox_key]
     volumes:
       - api_data:/data
-    networks: [app, core]
+    # egress: outbound DNS for domain health checks (no inbound ports).
+    networks: [app, core, egress]
     stop_grace_period: 20s
     deploy:
       resources:
@@ -148,6 +155,9 @@ services:
 
 networks:
   edge: {}
+  # Outbound-only access for the api's DNS health checks, kept separate from
+  # edge so the api shares only the app network with the web container.
+  egress: {}
   app:
     internal: true
   core:

@@ -273,3 +273,43 @@ func TestIntegrityConstraints(t *testing.T) {
 		t.Errorf("integrity_check = %q, %v", ok, err)
 	}
 }
+
+func TestDomainAvailabilityAndSettingsPersistence(t *testing.T) {
+	env := apitest.New(t, "alpha.test")
+	ctx := context.Background()
+	mb, _ := env.CreateMailbox(t)
+	d, _ := env.Store.GetDomainByName(ctx, "alpha.test")
+	if d.LastAssignedAt == nil || d.LastReceivedAt != nil {
+		t.Fatalf("before delivery: %+v", d)
+	}
+	env.AddMessage(t, mb.ID, "hello")
+	d, _ = env.Store.GetDomainByName(ctx, "alpha.test")
+	if d.LastReceivedAt == nil || !d.LastReceivedAt.Equal(env.Clock.Now()) {
+		t.Fatalf("last_received_at not tracked: %+v", d.LastReceivedAt)
+	}
+
+	if err := env.Store.PutSettings(ctx, map[string]string{"a.b": `true`, "c.d": `"x"`}, "ops", env.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.PutSettings(ctx, map[string]string{"a.b": `false`}, "ops", env.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := env.Store.GetSettings(ctx, []string{"a.b", "c.d", "missing"})
+	if len(got) != 2 || got["a.b"] != "false" || got["c.d"] != `"x"` {
+		t.Fatalf("settings = %v", got)
+	}
+	if err := env.Store.PutSettings(ctx, map[string]string{"bad": `not json`}, "ops", env.Clock.Now()); err == nil {
+		t.Fatal("non-JSON setting accepted")
+	}
+	if err := env.Store.DeleteSettings(ctx, []string{"a.b"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := env.Store.GetSettings(ctx, []string{"a.b"}); len(got) != 0 {
+		t.Fatalf("deleted setting still present: %v", got)
+	}
+
+	var n int
+	if err := env.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("foreign key violations: %d %v", n, err)
+	}
+}

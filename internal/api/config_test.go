@@ -71,3 +71,30 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatalf("valid rotation config rejected: %v", err)
 	}
 }
+
+func TestConfigDomainHealthAndStrategy(t *testing.T) {
+	c, err := load(map[string]string{
+		"TEMPORA_DOMAIN_STRATEGY":    "preferred",
+		"TEMPORA_DOMAIN_PREFERRED":   "Main.Example",
+		"TEMPORA_DOMAIN_EXPECTED_MX": "mx1.example., MX2.example",
+		"TEMPORA_DOMAIN_PUBLIC_IPS":  "203.0.113.10, ::ffff:198.51.100.1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DomainStrategy != "preferred" || c.DomainPreferred != "main.example" || len(c.ExpectedMX) != 2 ||
+		c.ExpectedMX[1] != "mx2.example" || c.PublicIPs[1].String() != "198.51.100.1" || !c.HealthChecks {
+		t.Fatalf("config = %+v", c)
+	}
+	for name, env := range map[string]map[string]string{
+		"preferred without domain": {"TEMPORA_DOMAIN_STRATEGY": "preferred"},
+		"unknown strategy":         {"TEMPORA_DOMAIN_STRATEGY": "random"},
+		"bad MX":                   {"TEMPORA_DOMAIN_EXPECTED_MX": "not valid"},
+		"bad IP":                   {"TEMPORA_DOMAIN_PUBLIC_IPS": "300.1.1.1"},
+		"interval too short":       {"TEMPORA_DOMAIN_HEALTH_INTERVAL": "5s"},
+	} {
+		if _, err := load(env); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

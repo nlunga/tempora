@@ -5,15 +5,18 @@ package apitest
 
 import (
 	"context"
+	"math/rand/v2"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/nlunga/tempora/internal/api/audit"
 	"github.com/nlunga/tempora/internal/api/domain"
 	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/api/message"
+	"github.com/nlunga/tempora/internal/api/settings"
 	"github.com/nlunga/tempora/internal/api/store/sqlite"
 	"github.com/nlunga/tempora/internal/platform/ids"
 	"github.com/nlunga/tempora/internal/platform/sqlitedb"
@@ -39,6 +42,7 @@ type Env struct {
 	DB        *sqlitedb.DB
 	Store     *sqlite.Store
 	Domains   *domain.Service
+	Settings  *settings.Service
 	Mailboxes *mailbox.Service
 	Clock     *Clock
 }
@@ -61,7 +65,10 @@ func New(t testing.TB, domains ...string) *Env {
 		t.Fatal(err)
 	}
 	store := sqlite.New(db)
-	ds := domain.NewService(store, true)
+	settingsSvc := settings.New(store, audit.New(store), store, domain.Settings{
+		UserSelection: true, Strategy: domain.StrategyLeastRecentlyUsed,
+	})
+	ds := domain.NewService(store, settingsSvc, rand.IntN)
 	if len(domains) == 0 {
 		domains = []string{"alpha.test", "beta.test"}
 	}
@@ -74,7 +81,7 @@ func New(t testing.TB, domains ...string) *Env {
 	}
 	clock := NewClock()
 	ms := mailbox.NewService(store, ds, keys, DefaultMailboxConfig).WithClock(clock.Now)
-	return &Env{DB: db, Store: store, Domains: ds, Mailboxes: ms, Clock: clock}
+	return &Env{DB: db, Store: store, Domains: ds, Settings: settingsSvc, Mailboxes: ms, Clock: clock}
 }
 
 // Exec runs raw SQL against the writer (for arranging edge cases).
@@ -98,6 +105,20 @@ func (e *Env) CreateMailbox(t testing.TB) (mailbox.Mailbox, string) {
 // AddMessage stores a message in the mailbox at the clock's current time.
 func (e *Env) AddMessage(t testing.TB, mailboxID, subject string) string {
 	t.Helper()
+	id, err := e.insertMessage(mailboxID, subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// TryAddMessage is AddMessage returning the error instead of failing.
+func (e *Env) TryAddMessage(mailboxID, subject string) error {
+	_, err := e.insertMessage(mailboxID, subject)
+	return err
+}
+
+func (e *Env) insertMessage(mailboxID, subject string) (string, error) {
 	now := e.Clock.Now()
 	text := "Body of " + subject
 	id, _, err := e.Store.InsertMessage(context.Background(), message.New{
@@ -105,8 +126,5 @@ func (e *Env) AddMessage(t testing.TB, mailboxID, subject string) string {
 		FromAddress: "sender@example.org", FromName: "Sender", ToAddress: "to@alpha.test",
 		Subject: subject, Snippet: text, TextBody: &text, ReceivedAt: now, SizeBytes: int64(len(text)),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
+	return id, err
 }
