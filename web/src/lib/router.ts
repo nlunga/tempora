@@ -11,6 +11,10 @@ export type Route =
   | { name: 'abuse' }
   | { name: 'docs' }
   | { name: 'not-found' }
+  | { name: 'admin'; tab: AdminTab }
+
+export type AdminTab = 'overview' | 'domains' | 'settings' | 'activity'
+const ADMIN_TABS: AdminTab[] = ['domains', 'settings', 'activity']
 
 const ID = /^[0-9a-hjkmnp-tv-z]{26}$/
 
@@ -27,7 +31,11 @@ export function matchRoute(pathname: string): Route {
       return { name: 'abuse' }
     case '/docs':
       return { name: 'docs' }
+    case '/admin':
+      return { name: 'admin', tab: 'overview' }
   }
+  const a = /^\/admin\/([a-z]+)$/.exec(path)
+  if (a && (ADMIN_TABS as string[]).includes(a[1])) return { name: 'admin', tab: a[1] as AdminTab }
   const m = /^\/message\/([^/]+)$/.exec(path)
   if (m && ID.test(m[1])) return { name: 'message', messageId: m[1] }
   return { name: 'not-found' }
