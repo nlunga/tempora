@@ -1,0 +1,28 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Secrets and local configuration — never commit
+.env
+.env.*
+!.env.example
+secrets/
+
+# Runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Build output
+/bin/
+/dist/
+coverage.out
+web/node_modules/
+web/dist/
+web/coverage/
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/

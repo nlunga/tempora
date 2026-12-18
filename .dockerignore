@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+secrets
+data
+docs
+tests
+bin
+web/node_modules
+web/dist
+**/*.db*
+**/.DS_Store
+Tempora-prompt.md
