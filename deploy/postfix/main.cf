@@ -18,14 +18,30 @@ local_transport = error:local delivery is disabled
 default_transport = error:outbound mail is disabled
 relay_transport = error:outbound mail is disabled
 relay_domains =
-# Phase 5 sets virtual_mailbox_domains / virtual_mailbox_maps to socketmap
-# lookups against tempora-mailer and virtual_transport to LMTP.
-virtual_mailbox_domains =
 alias_maps =
 alias_database =
 
+# ---- Tempora domains and recipients ----------------------------------------
+# Every receiving domain is a "virtual mailbox domain". Domains and
+# recipients are looked up live in tempora-mailer (socketmap), which asks the
+# core API. A lookup failure returns a temporary error (451), never an
+# accept, so mail is only taken for confirmed, active addresses.
+# The host "mailer" is set by the entrypoint (TEMPORA_MAILER_HOST).
+virtual_mailbox_domains = socketmap:inet:mailer:10025:domains
+virtual_mailbox_maps = socketmap:inet:mailer:10025:recipients
+virtual_transport = lmtp:inet:mailer:10024
+lmtp_host_lookup = native
+# Unknown or expired recipients: 550 5.1.1 during RCPT TO.
+unknown_virtual_mailbox_reject_code = 550
+
 smtpd_relay_restrictions = reject_unauth_destination
-smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unauth_destination
+# The policy service enforces per-domain size limits at RCPT (declared SIZE)
+# and at end of DATA (actual size). If it is unreachable, Postfix defers
+# with 451 (smtpd_policy_service_default_action).
+smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unauth_destination,
+    reject_unlisted_recipient, check_policy_service inet:mailer:10026
+smtpd_end_of_data_restrictions = check_policy_service inet:mailer:10026
+smtpd_policy_service_default_action = 451 4.3.5 Temporary policy failure, try again later
 smtpd_helo_required = yes
 disable_vrfy_command = yes
 strict_rfc821_envelopes = yes
