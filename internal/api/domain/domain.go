@@ -150,6 +150,9 @@ func NewService(store Store, settings SettingsSource, randIntN func(int) int) *S
 	return &Service{store: store, settings: settings, now: time.Now, randIntN: randIntN}
 }
 
+// WithClock overrides the time source (tests).
+func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
+
 // Store returns the underlying store (for the admin and health modules).
 func (s *Service) Store() Store { return s.store }
 

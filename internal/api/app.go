@@ -8,17 +8,21 @@ import (
 	"math/rand/v2"
 	"net"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/nlunga/tempora/internal/api/attachments"
 	"github.com/nlunga/tempora/internal/api/audit"
 	"github.com/nlunga/tempora/internal/api/domain"
 	"github.com/nlunga/tempora/internal/api/domainhealth"
 	"github.com/nlunga/tempora/internal/api/httpapi"
+	"github.com/nlunga/tempora/internal/api/ingest"
 	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/api/retention"
 	"github.com/nlunga/tempora/internal/api/settings"
 	"github.com/nlunga/tempora/internal/api/store/sqlite"
+	"github.com/nlunga/tempora/internal/contract"
 	"github.com/nlunga/tempora/internal/platform/clientip"
 	"github.com/nlunga/tempora/internal/platform/httpx"
 	"github.com/nlunga/tempora/internal/platform/sqlitedb"
@@ -134,6 +138,16 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	generation := &atomic.Bool{}
 	generation.Store(cfg.GenerationEnabled)
 
+	files, err := attachments.New(cfg.AttachmentDir)
+	if err != nil {
+		return err
+	}
+	ingester := ingest.New(store, files, ingest.Limits{
+		MaxMessageBytes: cfg.MaxMessageBytes, MaxAttachmentBytes: cfg.MaxAttachmentBytes,
+		MaxAttachments: cfg.MaxAttachments,
+		MaxTextBytes:   contract.MaxTextBodyBytes, MaxHTMLBytes: contract.MaxHTMLBodyBytes,
+	})
+
 	deps := httpapi.Deps{
 		Logger:        logger,
 		InternalToken: cfg.InternalToken,
@@ -141,6 +155,8 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		Mailboxes:     mailboxes,
 		Domains:       domains,
 		Messages:      store,
+		Attachments:   files,
+		Ingest:        ingester,
 		ClientIP:      resolver,
 		SecureCookie:  cfg.SecureCookies,
 		Limits: httpapi.Limits{
@@ -156,6 +172,12 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 
 	worker := retention.NewWorker(store, retention.Config{
 		Interval: cfg.RetentionInterval, TombstoneRetention: cfg.TombstoneRetention,
+		OrphanInterval: 15 * time.Minute,
+		OrphanSweep: func(ctx context.Context, now time.Time) (int, error) {
+			// The age guard covers ingests that have written files but
+			// not yet committed their database rows.
+			return files.SweepOrphans(ctx, 10*time.Minute, now, store.AttachmentExists)
+		},
 	}, logger.With("worker", "retention"))
 
 	public := httpx.NewServer(cfg.PublicAddr, httpapi.Public(deps), logger.With("listener", "public"))

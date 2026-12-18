@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/nlunga/tempora/internal/api/apitest"
+	"github.com/nlunga/tempora/internal/api/attachments"
+	"github.com/nlunga/tempora/internal/api/ingest"
 	"github.com/nlunga/tempora/internal/api/message"
 	"github.com/nlunga/tempora/internal/api/settings"
 	"github.com/nlunga/tempora/internal/contract"
@@ -40,10 +42,17 @@ func testLimits() Limits {
 }
 
 type server struct {
-	env     *apitest.Env
-	handler http.Handler
-	gen     *atomic.Bool
+	env      *apitest.Env
+	handler  http.Handler
+	internal http.Handler
+	files    *attachments.Store
+	filesDir string
+	gen      *atomic.Bool
 }
+
+// testIngestLimits are small so limit tests stay fast.
+var testIngestLimits = ingest.Limits{MaxMessageBytes: 1 << 20, MaxAttachmentBytes: 64 << 10, MaxAttachments: 3,
+	MaxTextBytes: contract.MaxTextBodyBytes, MaxHTMLBytes: contract.MaxHTMLBodyBytes}
 
 func newServer(t *testing.T, secure bool, limits Limits, checks ...ReadinessChecker) *server {
 	t.Helper()
@@ -51,12 +60,18 @@ func newServer(t *testing.T, secure bool, limits Limits, checks ...ReadinessChec
 	resolver, _ := clientip.New(clientip.DefaultTrusted)
 	gen := &atomic.Bool{}
 	gen.Store(true)
-	h := Public(Deps{
+	filesDir := t.TempDir()
+	files, err := attachments.New(filesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := Deps{
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), InternalToken: token, Checks: checks,
 		Mailboxes: env.Mailboxes, Domains: env.Domains, Messages: env.Store, ClientIP: resolver,
 		SecureCookie: secure, Limits: limits, GenerationEnabled: gen, Now: env.Clock.Now,
-	})
-	return &server{env: env, handler: h, gen: gen}
+		Attachments: files, Ingest: ingest.New(env.Store, files, testIngestLimits).WithClock(env.Clock.Now),
+	}
+	return &server{env: env, handler: Public(deps), internal: Internal(deps), files: files, filesDir: filesDir, gen: gen}
 }
 
 // browser simulates a user agent: it stores cookies from Set-Cookie and

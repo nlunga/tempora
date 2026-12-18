@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nlunga/tempora/internal/api/message"
 	"github.com/nlunga/tempora/internal/platform/ids"
@@ -120,9 +121,9 @@ func (s *Store) GetMessage(ctx context.Context, mailboxID, messageID string) (me
 	var hasHTML int
 	row := s.db.R.QueryRowContext(ctx, `
 		SELECT `+summaryColumns+`, to_address, sent_at, text_body,
-		       CASE WHEN html_body IS NULL OR html_body = '' THEN 0 ELSE 1 END
+		       CASE WHEN html_body IS NULL OR html_body = '' THEN 0 ELSE 1 END, omitted_attachments
 		FROM email_messages WHERE id = ? AND address_id = ?`, messageID, mailboxID)
-	sum, err := scanSummary(row, &to, &sent, &text, &hasHTML)
+	sum, err := scanSummary(row, &to, &sent, &text, &hasHTML, &m.OmittedAttachments)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, message.ErrNotFound
 	}
@@ -132,8 +133,8 @@ func (s *Store) GetMessage(ctx context.Context, mailboxID, messageID string) (me
 	m.Summary, m.ToAddress, m.SentAt, m.TextBody, m.HasHTML = sum, to, nullMs(sent), text.String, hasHTML == 1
 
 	rows, err := s.db.R.QueryContext(ctx, `
-		SELECT id, filename, content_type, size_bytes, is_inline
-		FROM email_attachments WHERE message_id = ? ORDER BY created_at, id`, messageID)
+		SELECT id, filename, content_type, size_bytes, COALESCE(content_id, ''), is_inline
+		FROM email_attachments WHERE message_id = ? ORDER BY position, id`, messageID)
 	if err != nil {
 		return m, err
 	}
@@ -142,7 +143,7 @@ func (s *Store) GetMessage(ctx context.Context, mailboxID, messageID string) (me
 	for rows.Next() {
 		var a message.Attachment
 		var inline int
-		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes, &inline); err != nil {
+		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes, &a.ContentID, &inline); err != nil {
 			return m, err
 		}
 		a.IsInline = inline == 1
@@ -216,14 +217,20 @@ func (s *Store) InsertMessage(ctx context.Context, m message.New) (string, bool,
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		hasAttachments := false
+		for _, a := range m.Attachments {
+			hasAttachments = hasAttachments || !a.IsInline
+		}
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO email_messages (id, address_id, ingest_key, from_address, from_name, to_address,
-				subject, snippet, text_body, html_body, message_id_header, sent_at, received_at, size_bytes)
-			SELECT ?, a.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+				subject, snippet, text_body, html_body, message_id_header, sent_at, received_at, size_bytes,
+				has_attachments, omitted_attachments)
+			SELECT ?, a.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 			FROM temporary_addresses a JOIN email_domains d ON d.id = a.domain_id
 			WHERE a.id = ? AND a.status = 'active' AND a.expires_at > ? AND d.accepts_mail = 1`,
 			m.ID, m.IngestKey, m.FromAddress, m.FromName, m.ToAddress, m.Subject, m.Snippet,
 			m.TextBody, m.HTMLBody, nullStr(m.MessageIDHeader), optMs(m.SentAt), ms(m.ReceivedAt), m.SizeBytes,
+			boolInt(hasAttachments || m.OmittedAttachments > 0), m.OmittedAttachments,
 			m.MailboxID, ms(m.ReceivedAt))
 		if err != nil {
 			return err
@@ -232,6 +239,16 @@ func (s *Store) InsertMessage(ctx context.Context, m message.New) (string, bool,
 			return message.ErrMailboxInactive
 		}
 		id = m.ID
+		for i, a := range m.Attachments {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO email_attachments (id, message_id, filename, content_type, size_bytes,
+					storage_key, sha256, content_id, is_inline, position, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				a.ID, m.ID, a.Filename, a.ContentType, a.SizeBytes, a.StorageKey, a.SHA256,
+				nullStr(a.ContentID), boolInt(a.IsInline), i, ms(m.ReceivedAt)); err != nil {
+				return err
+			}
+		}
 		// Domain availability tracking.
 		_, err = tx.ExecContext(ctx, `
 			UPDATE email_domains SET last_received_at = ?
@@ -239,6 +256,59 @@ func (s *Store) InsertMessage(ctx context.Context, m message.New) (string, bool,
 		return err
 	})
 	return id, dup, err
+}
+
+// MessageByIngestKey returns the ID of a stored message, or
+// message.ErrNotFound.
+func (s *Store) MessageByIngestKey(ctx context.Context, mailboxID, ingestKey string) (string, error) {
+	var id string
+	err := s.db.R.QueryRowContext(ctx,
+		`SELECT id FROM email_messages WHERE address_id = ? AND ingest_key = ?`, mailboxID, ingestKey).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", message.ErrNotFound
+	}
+	return id, err
+}
+
+// GetAttachment returns attachment metadata and its owning mailbox.
+func (s *Store) GetAttachment(ctx context.Context, attachmentID string) (message.StoredAttachment, string, error) {
+	var a message.StoredAttachment
+	var inline int
+	var mailboxID string
+	err := s.db.R.QueryRowContext(ctx, `
+		SELECT t.id, t.filename, t.content_type, t.size_bytes, t.is_inline, t.message_id, t.storage_key, m.address_id
+		FROM email_attachments t JOIN email_messages m ON m.id = t.message_id
+		WHERE t.id = ?`, attachmentID).Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes, &inline,
+		&a.MessageID, &a.StorageKey, &mailboxID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, "", message.ErrAttachmentNotFound
+	}
+	a.IsInline = inline == 1
+	return a, mailboxID, err
+}
+
+// AttachmentExists reports whether a storage key is referenced (used by
+// the orphan file sweeper).
+func (s *Store) AttachmentExists(ctx context.Context, storageKey string) (bool, error) {
+	var n int
+	err := s.db.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_attachments WHERE storage_key = ?`, storageKey).Scan(&n)
+	return n > 0, err
+}
+
+// ResolveRecipient returns the mailbox that can receive mail for address
+// at now, with the applicable per-domain size limit (0 = global), or
+// message.ErrMailboxInactive.
+func (s *Store) ResolveRecipient(ctx context.Context, address string, now time.Time) (mailboxID string, maxBytes int64, err error) {
+	var limit sql.NullInt64
+	err = s.db.R.QueryRowContext(ctx, `
+		SELECT a.id, d.max_message_bytes
+		FROM temporary_addresses a JOIN email_domains d ON d.id = a.domain_id
+		WHERE a.address = ? AND a.status = 'active' AND a.expires_at > ? AND d.accepts_mail = 1`,
+		address, ms(now)).Scan(&mailboxID, &limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, message.ErrMailboxInactive
+	}
+	return mailboxID, limit.Int64, err
 }
 
 func nullStr(s string) any {

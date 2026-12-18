@@ -68,7 +68,8 @@ func New(t testing.TB, domains ...string) *Env {
 	settingsSvc := settings.New(store, audit.New(store), store, domain.Settings{
 		UserSelection: true, Strategy: domain.StrategyLeastRecentlyUsed,
 	})
-	ds := domain.NewService(store, settingsSvc, rand.IntN)
+	clock := NewClock()
+	ds := domain.NewService(store, settingsSvc, rand.IntN).WithClock(clock.Now)
 	if len(domains) == 0 {
 		domains = []string{"alpha.test", "beta.test"}
 	}
@@ -79,7 +80,6 @@ func New(t testing.TB, domains ...string) *Env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock := NewClock()
 	ms := mailbox.NewService(store, ds, keys, DefaultMailboxConfig).WithClock(clock.Now)
 	return &Env{DB: db, Store: store, Domains: ds, Settings: settingsSvc, Mailboxes: ms, Clock: clock}
 }
