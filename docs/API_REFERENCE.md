@@ -32,6 +32,7 @@ curl -s -c jar -b jar -H "$H" -X POST $B/addresses
 
 curl -s -b jar $B/inbox/<id>                     # list messages
 curl -s -b jar $B/messages/<messageId>           # read one (marks read)
+curl -s -b jar -OJ $B/attachments/<attachmentId> # download an attachment
 curl -s -b jar -c jar -H "$H" -X POST $B/addresses/<id>/refresh   # extend
 curl -s -b jar -c jar -H "$H" -X DELETE $B/addresses/<id>         # delete
 ```
@@ -42,7 +43,7 @@ curl -s -b jar -c jar -H "$H" -X DELETE $B/addresses/<id>         # delete
 |---|---|---|
 | 400 | `invalid_parameter`, `invalid_json` | Malformed input |
 | 403 | `csrf_rejected` | Missing `X-Tempora-Request` header or cross-origin request |
-| 404 | `mailbox_not_found`, `message_not_found`, `not_found` | Unknown **or unauthorized** (indistinguishable by design) |
+| 404 | `mailbox_not_found`, `message_not_found`, `attachment_not_found`, `not_found` | Unknown **or unauthorized** (indistinguishable by design) |
 | 409 | `mailbox_limit_reached`, `extension_limit` | Per-client mailbox limit; lifetime cannot be extended |
 | 410 | `mailbox_expired` | Mailbox expired (only shown to the credential holder) |
 | 413 | `body_too_large` | Body over 16 KiB |

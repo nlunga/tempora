@@ -33,7 +33,7 @@ flowchart LR
   B -- "HTTPS /api/v1" --> W
   W -- "public API :8080" --> A
   S -- "SMTP :25" --> P
-  P -- "socketmap + LMTP (planned)" --> M
+  P -- "socketmap, policy, LMTP" --> M
   M -- "internal API :8081<br/>service token" --> A
   A --- DB
   M --- Q
@@ -67,6 +67,12 @@ reconnects automatically.
   `X-Tempora-Contract`. Wrong token → 401; unsupported contract → 426.
 - Contract types live in `internal/contract`. Additive changes keep the
   version; breaking changes bump it and the API serves both during rollout.
+- Endpoints: `GET /internal/v1/health`, `GET /internal/v1/domains/{name}`,
+  `GET /internal/v1/recipients/{address}` (404 = cannot receive) and
+  `POST /internal/v1/messages` (multipart: a `metadata` JSON part, then one
+  `attachment` part per declared attachment, in order). Ingest replies:
+  201 stored, 200 duplicate, 422 `mailbox_inactive`, 413 `too_large`,
+  400 `invalid_message`.
 - For multi-host deployments, add mTLS between hosts *(documented in Phase 12)*.
 
 ## Networks and exposure
@@ -132,7 +138,7 @@ flowchart LR
   sequential integers), INTEGER epoch-milliseconds timestamps (→ BIGINT),
   STRICT tables, no FTS5, all SQL confined to store packages.
 
-## Email flow *(planned — Phase 5)*
+## Email flow (implemented in Phase 5)
 
 ```mermaid
 sequenceDiagram
@@ -141,18 +147,23 @@ sequenceDiagram
   participant M as tempora-mailer
   participant A as tempora-api
   S->>P: RCPT TO
-  P->>M: socketmap lookup
+  P->>M: socketmap (domains, recipients)
   M->>A: GET /internal/v1/recipients/{addr}
   A-->>M: active / unknown
-  M-->>P: OK or NOTFOUND (550) / TEMP (451)
+  M-->>P: OK, NOTFOUND (550 5.1.1) or TEMP (451)
+  P->>M: policy (declared SIZE vs domain limit)
   S->>P: DATA
+  P->>M: policy at end of data (actual size)
   P->>M: LMTP
-  M->>M: stream to spool, fsync, insert job
+  M->>M: stream to spool, fsync, one job per recipient
   M-->>P: 250 (only after durable write)
   M->>M: worker: parse MIME (bounded)
-  M->>A: POST /internal/v1/messages (Idempotency-Key)
+  M->>A: POST /internal/v1/messages (multipart, ingest_key = sha256)
   A->>A: tx insert, UNIQUE(address_id, ingest_key)
 ```
+
+Delivery guarantees, limits, failure handling and operator recovery are in
+[EMAIL_PIPELINE.md](EMAIL_PIPELINE.md).
 
 ## Mailbox authorization (implemented in Phase 3)
 

@@ -49,7 +49,7 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - [x] `docs/DATABASE.md`, `docs/API_REFERENCE.md`, environment variables updated
 
 ### Notes
-- Attachment download endpoint arrives with attachment storage in Phase 5.
+- Attachment download endpoint arrived with attachment storage in Phase 5.
 - Admin/audit/metrics tables arrive with their features (Phase 8).
 
 ## Phase 4 — Multiple domain management ✅
@@ -68,15 +68,28 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - [x] Tests: selection matrix, strategies, health checker (fake DNS), worker, settings, CLI, store; mutation checks
 
 ### Notes
-- Postfix does not yet consult the domain list; recipient/domain validation and per-domain size enforcement are wired in Phase 5.
+- Postfix recipient/domain validation and per-domain size enforcement were wired in Phase 5.
 - Admin web UI/API for domains arrives with admin authentication (Phase 8), on the same services.
 - STARTTLS certificate checks arrive with Postfix TLS configuration (deployment phase).
 
-## Phase 5 — Real email infrastructure
-- [ ] Postfix socketmap recipient validation (fail-closed) + LMTP hand-off
-- [ ] Durable spool + job queue, bounded workers, retries, idempotency
-- [ ] Streaming MIME parsing, attachments, limits
-- [ ] Ingest contract to API; integration tests with real SMTP
+## Phase 5 — Real email infrastructure ✅
+- [x] Postfix validates domains and recipients live via the mailer's socketmap; unknown → 550 5.1.1, lookup failure → 451 (fail closed)
+- [x] Per-domain size limits via a policy service (declared SIZE at RCPT, actual size at end of DATA); global limit in Postfix
+- [x] LMTP hand-off: spool write + fsync + one queue job per recipient before 250; never a 5xx after acceptance (no backscatter); 452 when the queue is full
+- [x] Durable queue (migration 00002): leases, crash recovery, exponential backoff, attempt cap, dropped vs failed, idempotent re-enqueue
+- [x] Bounded worker pool; MIME parsing with limits on size, parts, depth and headers; charsets, RFC 2047, inline cid parts, attached messages, malformed input
+- [x] Ingest contract (multipart, streamed): API re-validates, stores attachments (fsync + rename) and the message in one transaction; dedup on (mailbox, sha256)
+- [x] Migration 00004: `omitted_attachments`, attachment `position`; attachment download endpoint with ownership check and safe headers
+- [x] Orphan cleanup: attachment files (API) and spool files / work directories (mailer); job retention
+- [x] Operator CLI: `tempora-mailer queue stats|list|show|retry`; status endpoint reports queue and API reachability
+- [x] Tests: parser fixtures, queue (incl. concurrent claims), spool, socketmap/policy over TCP, LMTP sessions, worker outcomes, ingest API via the real client, in-process end-to-end pipeline; mutation checks
+- [x] Verified with real SMTP into Postfix in Docker: delivery, attachments, 550/554/552, per-domain limits, API outage (451 at RCPT; queued mail delivered after recovery)
+- [x] Docs: EMAIL_PIPELINE.md (guarantees, limits, recovery); architecture, database, environment, API reference updated
+
+### Notes
+- Reception from the internet needs a public server, port 25 and MX records: deployment phase.
+- STARTTLS, SPF/DKIM/DMARC verdicts on inbound mail and spam scoring are not implemented yet (planned with deployment and security hardening).
+- HTML bodies are stored but only shown by the isolated preview origin (Phase 7).
 
 ## Phase 6 — Frontend
 ## Phase 7 — Email preview isolation
