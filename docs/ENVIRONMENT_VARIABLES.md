@@ -108,6 +108,7 @@ this from one `.env` entry each.
 |---|---|---|
 | `TEMPORA_VERSION` | `dev` | Image tag. |
 | `TEMPORA_IMAGE_PREFIX` | `tempora` | Image repository prefix. |
+| `TEMPORA_ABUSE_EMAIL` | — | Public contact address shown on the privacy, terms and abuse pages. Baked into the frontend at build time (rebuild the `web` image after changing it). Until it is set, those pages say that no contact address has been published. |
 | `TEMPORA_SITE_ADDRESS` | `:8080` | Public hostname for automatic HTTPS, or `:8080` for local HTTP. |
 | `TEMPORA_HTTP_PORT` / `TEMPORA_HTTPS_PORT` | `80` / `443` | Host ports for the web container. |
 | `TEMPORA_SMTP_PORT` | `25` | Host port for SMTP. |

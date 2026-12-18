@@ -4,10 +4,11 @@ Tempora is a privacy-first disposable email platform: visit the site, get an
 instant temporary address, and receive genuine email in a live inbox that
 expires automatically.
 
-> **Status: under active development (Phase 5 of 13 complete).**
-> The foundation, the secure mailbox API and real email reception are in
-> place; the product UI is being built phase by phase. See [CHECKLIST.md](CHECKLIST.md)
-> for exactly what is implemented and verified.
+> **Status: under active development (Phase 6 of 13 complete).**
+> The secure mailbox API, real email reception and the public web app (live
+> inbox, message viewer, legal pages) are in place. Isolated HTML previews,
+> administration and production deployment are still to come. See
+> [CHECKLIST.md](CHECKLIST.md) for exactly what is implemented and verified.
 
 ## Architecture at a glance
 

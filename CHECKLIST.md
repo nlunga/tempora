@@ -91,7 +91,23 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - STARTTLS, SPF/DKIM/DMARC verdicts on inbound mail and spam scoring are not implemented yet (planned with deployment and security hardening).
 - HTML bodies are stored but only shown by the isolated preview origin (Phase 7).
 
-## Phase 6 — Frontend
+## Phase 6 — Frontend ✅
+- [x] Brand: original logo/favicon (envelope flap, hourglass and "T" in one mark), violet/cyan palette, self-hosted Inter, design tokens and components in `index.css`
+- [x] Light, dark and system themes; no flash before first paint (external `/theme.js`, CSP-compatible); responsive layouts (mobile list/viewer switch, collapsing nav); reduced-motion support
+- [x] Homepage: header nav, mobile menu, hero, live product as the preview, how it works, privacy, features, FAQ, footer
+- [x] Generator: address, copy (with a fallback for blocked clipboard access), QR code (lazy-loaded, SVG), new address, domain selector when enabled, refresh, countdown ring, extend, delete, switching between multiple addresses up to the limit, expired-address notice
+- [x] Inbox: sender, subject, preview, relative time, unread marker, attachment indicator, search (debounced), sort, pagination, single and bulk delete, clear, empty, loading and error states; unread count in the tab title; screen-reader announcements
+- [x] Viewer: headers, plain text with safe links (`noopener noreferrer`, http(s)/mailto only), attachments with downloads, notice for omitted attachments, delete; deep links `/message/:id`; on mobile the viewer replaces the list
+- [x] Live updates: `GET /api/v1/events` SSE (IDs only, all of a browser's mailboxes in one stream, limits, closed at expiry or shutdown) and a client with fallback to adaptive polling; disconnects when the tab is hidden or the device is offline
+- [x] HTML-only emails shown as converted plain text (`text_from_html`) until Phase 7
+- [x] Pages: privacy policy (honest about retention, logs, cookies and the limits of privacy), terms, abuse reporting (contact set via `TEMPORA_ABUSE_EMAIL`), documentation, 404
+- [x] Tests: Go (broker, SSE endpoint incl. isolation between browsers and limits, HTML→text); web (API client, live controller, formatting, linkify, router, and UI flows against a fake API: auto-create, live event, viewer, bulk delete, search, theme, routing)
+- [x] Verified in Docker through Caddy: SSE stream headers, live `message` event within ~1.5 s of real SMTP delivery, SPA routes, CSP
+
+### Notes
+- No visual browser check was done in this phase: browser automation wasn't available in this session. Layout and styling are covered only by build and DOM tests, so a manual look is recommended.
+- The legal pages describe what the software does by default. Operators must review them for their jurisdiction and set `TEMPORA_ABUSE_EMAIL`.
+- Two oxlint warnings (`set-state-in-effect`) remain, for the initial data fetches in the mailbox and inbox hooks; that is the intended use of an effect.
 ## Phase 7 — Email preview isolation
 ## Phase 8 — Administration and monitoring
 ## Phase 9 — Security and privacy

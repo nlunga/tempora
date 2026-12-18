@@ -37,6 +37,44 @@ curl -s -b jar -c jar -H "$H" -X POST $B/addresses/<id>/refresh   # extend
 curl -s -b jar -c jar -H "$H" -X DELETE $B/addresses/<id>         # delete
 ```
 
+## Live updates
+
+`GET /api/v1/events` is a [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+stream covering **every** mailbox the browser holds, so one connection serves
+all tabs' addresses. Events carry identifiers only; clients refetch the inbox
+through the authorized endpoints, so a stream never contains message content.
+
+```text
+retry: 5000
+event: ready
+data: {"address_ids":["4rh8kst5g2kxndj7f9r6p93qqw"]}
+
+event: message
+data: {"kind":"message","address_id":"4rh8…","message_id":"06h8…"}
+
+event: changed
+data: {"kind":"changed","address_id":"4rh8…"}
+```
+
+- `message`: a new message was stored. `changed`: messages were deleted or
+  marked read, or the mailbox was deleted.
+- `204` when the browser holds no active mailbox (reconnect after creating one).
+- `429` when the server-wide or per-client stream limit is reached; the web
+  app then falls back to polling.
+- A comment line is sent every 25 s. The server closes the stream after 10
+  minutes, or when the first mailbox expires, and the client reconnects.
+
+The web app keeps no connection open for inactive users: the stream is closed
+when the tab has been hidden for 30 s or the device goes offline, and it
+resyncs when the tab is visible again.
+
+## HTML-only messages
+
+Until the isolated preview (Phase 7) exists, `GET /messages/{id}` converts an
+HTML-only body to plain text server-side (scripts, styles and images dropped;
+links kept as `text <url>` for http(s) and mailto only) and sets
+`text_from_html: true`.
+
 ## Error codes
 
 | HTTP | `code` | Meaning |
