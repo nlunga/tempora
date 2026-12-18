@@ -80,7 +80,7 @@ func New(t testing.TB, domains ...string) *Env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ms := mailbox.NewService(store, ds, keys, DefaultMailboxConfig).WithClock(clock.Now)
+	ms := mailbox.NewService(store, ds, keys, DefaultMailboxConfig).WithPolicy(settingsSvc).WithClock(clock.Now)
 	return &Env{DB: db, Store: store, Domains: ds, Settings: settingsSvc, Mailboxes: ms, Clock: clock}
 }
 

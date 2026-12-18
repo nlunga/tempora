@@ -8,7 +8,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"sync/atomic"
 	"time"
 
 	"github.com/nlunga/tempora/internal/api/attachments"
@@ -37,7 +36,6 @@ type Limits struct {
 	CreateBurst           int
 	APIPerMinute          int // general API requests per client per minute
 	AuthFailuresPerMinute int // failed mailbox authorizations before blocking
-	MaxMailboxesPerClient int // simultaneous active addresses per browser
 	MaxTrackedClients     int // memory bound for each limiter
 }
 
@@ -61,10 +59,18 @@ type Deps struct {
 	ClientIP      *clientip.Resolver
 	SecureCookie  bool
 	Limits        Limits
-	// GenerationEnabled is the service-wide emergency switch for new
-	// addresses (toggled by administrators in Phase 8).
-	GenerationEnabled *atomic.Bool
-	Now               func() time.Time
+	// Runtime supplies administrator-controlled settings, read per request.
+	Runtime RuntimeSettings
+	Now     func() time.Time
+}
+
+// RuntimeSettings are the settings administrators change at runtime
+// (implemented by settings.Service).
+type RuntimeSettings interface {
+	// GenerationEnabled is the service-wide switch for new addresses.
+	GenerationEnabled(ctx context.Context) (bool, error)
+	// MaxMailboxesPerClient is the simultaneous active addresses per browser.
+	MaxMailboxesPerClient(ctx context.Context) (int, error)
 }
 
 type api struct {
@@ -79,14 +85,12 @@ type api struct {
 	clientIP      *clientip.Resolver
 	cookies       cookieJar
 	limits        Limits
-	generation    *atomic.Bool
+	runtime       RuntimeSettings
 	now           func() time.Time
 	createLimit   *ratelimit.Limiter
 	apiLimit      *ratelimit.Limiter
 	authFailures  *ratelimit.Limiter
 }
-
-func (a *api) generationEnabled() bool { return a.generation == nil || a.generation.Load() }
 
 // Public returns the handler for the public API.
 func Public(d Deps) http.Handler {
@@ -97,7 +101,7 @@ func Public(d Deps) http.Handler {
 		logger: d.Logger, mailboxes: d.Mailboxes, domains: d.Domains, messages: d.Messages, files: d.Attachments, events: d.Events,
 		previews: d.Previews, previewOrigin: d.PreviewOrigin,
 		clientIP: d.ClientIP, cookies: cookieJar{secure: d.SecureCookie}, limits: d.Limits,
-		generation: d.GenerationEnabled, now: d.Now,
+		runtime: d.Runtime, now: d.Now,
 		createLimit:  ratelimit.New(d.Limits.CreatePerHour, time.Hour, d.Limits.CreateBurst, d.Limits.MaxTrackedClients),
 		apiLimit:     ratelimit.New(d.Limits.APIPerMinute, time.Minute, d.Limits.APIPerMinute, d.Limits.MaxTrackedClients),
 		authFailures: ratelimit.New(d.Limits.AuthFailuresPerMinute, time.Minute, d.Limits.AuthFailuresPerMinute, d.Limits.MaxTrackedClients),

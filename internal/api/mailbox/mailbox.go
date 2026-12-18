@@ -77,12 +77,38 @@ type Store interface {
 	EndMailbox(ctx context.Context, id, status string, now time.Time) error
 }
 
-// Config controls mailbox lifetimes.
+// Config controls mailbox lifetimes. The lifetime fields are the policy
+// used when no PolicySource is attached.
 type Config struct {
 	Lifetime        time.Duration // initial lifetime and extension step
 	MaxLifetime     time.Duration // hard cap measured from creation
 	MaxExtensions   int
 	LocalPartLength int
+}
+
+// Policy is the lifetime policy in force. Administrators can change it at
+// runtime: it applies to new mailboxes and to later extensions of existing
+// ones (an existing mailbox's current expiry is never shortened).
+type Policy struct {
+	Lifetime      time.Duration // initial lifetime and extension step
+	MaxLifetime   time.Duration // hard cap measured from creation
+	MaxExtensions int
+}
+
+// PolicySource supplies the current policy (the settings service).
+type PolicySource interface {
+	MailboxPolicy(ctx context.Context) (Policy, error)
+}
+
+// MaxExpiry is the latest time the mailbox can be extended to.
+func (p Policy) MaxExpiry(m Mailbox) time.Time { return m.CreatedAt.Add(p.MaxLifetime) }
+
+// ExtensionsRemaining reports how many more extensions are possible.
+func (p Policy) ExtensionsRemaining(m Mailbox) int {
+	if !m.ExpiresAt.Before(p.MaxExpiry(m)) {
+		return 0
+	}
+	return max(0, p.MaxExtensions-m.ExtensionCount)
 }
 
 // Keyring holds the HMAC keys used to hash tokens. New credentials use the
@@ -127,6 +153,7 @@ type Service struct {
 	domains *domain.Service
 	keys    *Keyring
 	cfg     Config
+	policy  PolicySource
 	now     func() time.Time
 }
 
@@ -138,13 +165,25 @@ func NewService(store Store, domains *domain.Service, keys *Keyring, cfg Config)
 // WithClock overrides the time source (tests).
 func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
 
-// Config returns the lifetime configuration.
-func (s *Service) Config() Config { return s.cfg }
+// WithPolicy reads the lifetime policy from src on every operation.
+func (s *Service) WithPolicy(src PolicySource) *Service { s.policy = src; return s }
+
+// Policy returns the lifetime policy currently in force.
+func (s *Service) Policy(ctx context.Context) (Policy, error) {
+	if s.policy == nil {
+		return Policy{Lifetime: s.cfg.Lifetime, MaxLifetime: s.cfg.MaxLifetime, MaxExtensions: s.cfg.MaxExtensions}, nil
+	}
+	return s.policy.MailboxPolicy(ctx)
+}
 
 // Create generates a new mailbox on the chosen (or requested) domain and
 // returns it with its plaintext access token. The token is not stored and
 // cannot be recovered later.
 func (s *Service) Create(ctx context.Context, requestedDomain string) (Mailbox, string, error) {
+	p, err := s.Policy(ctx)
+	if err != nil {
+		return Mailbox{}, "", err
+	}
 	d, err := s.domains.Pick(ctx, requestedDomain)
 	if err != nil {
 		return Mailbox{}, "", err
@@ -157,7 +196,7 @@ func (s *Service) Create(ctx context.Context, requestedDomain string) (Mailbox, 
 		m := Mailbox{
 			ID: ids.New(), LocalPart: local, DomainID: d.ID, Domain: d.Name,
 			Address: local + "@" + d.Name, Status: StatusActive,
-			CreatedAt: now, ExpiresAt: now.Add(s.cfg.Lifetime),
+			CreatedAt: now, ExpiresAt: now.Add(p.Lifetime),
 		}
 		token := ids.Token()
 		h, _ := s.keys.hash(s.keys.current, m.ID, token)
@@ -200,29 +239,22 @@ func (s *Service) Authorize(ctx context.Context, id, token string) (Mailbox, err
 	return m, nil
 }
 
-// MaxExpiry is the latest time the mailbox can be extended to.
-func (s *Service) MaxExpiry(m Mailbox) time.Time { return m.CreatedAt.Add(s.cfg.MaxLifetime) }
-
-// ExtensionsRemaining reports how many more extensions are possible.
-func (s *Service) ExtensionsRemaining(m Mailbox) int {
-	if !m.ExpiresAt.Before(s.MaxExpiry(m)) {
-		return 0
-	}
-	return max(0, s.cfg.MaxExtensions-m.ExtensionCount)
-}
-
 // Extend lengthens an authorized mailbox's lifetime by one Lifetime step,
 // capped at MaxLifetime from creation.
 func (s *Service) Extend(ctx context.Context, m Mailbox) (Mailbox, error) {
-	if s.ExtensionsRemaining(m) == 0 {
+	p, err := s.Policy(ctx)
+	if err != nil {
+		return Mailbox{}, err
+	}
+	if p.ExtensionsRemaining(m) == 0 {
 		return Mailbox{}, ErrExtensionLimit
 	}
 	now := s.now().Truncate(time.Millisecond)
-	next := m.ExpiresAt.Add(s.cfg.Lifetime)
-	if limit := s.MaxExpiry(m); next.After(limit) {
+	next := m.ExpiresAt.Add(p.Lifetime)
+	if limit := p.MaxExpiry(m); next.After(limit) {
 		next = limit
 	}
-	out, err := s.store.ExtendMailbox(ctx, m.ID, next, now, s.cfg.MaxExtensions)
+	out, err := s.store.ExtendMailbox(ctx, m.ID, next, now, p.MaxExtensions)
 	if errors.Is(err, ErrNotFound) {
 		// Lost a race with expiry/deletion or another extension.
 		return Mailbox{}, ErrExtensionLimit

@@ -75,10 +75,14 @@ func (s *Store) InsertAuditEvent(ctx context.Context, e audit.Event, detailsJSON
 }
 
 // ListAuditEvents returns recent audit events, newest first.
-func (s *Store) ListAuditEvents(ctx context.Context, limit int) ([]audit.Event, error) {
+func (s *Store) ListAuditEvents(ctx context.Context, q audit.Query) ([]audit.Event, error) {
+	// Empty filters are disabled by the "? = ''" guards; the statement is fixed.
 	rows, err := s.db.R.QueryContext(ctx, `
 		SELECT id, actor, action, target, details, created_at FROM administrative_audit_events
-		ORDER BY created_at DESC, id DESC LIMIT ?`, limit)
+		WHERE (?1 = '' OR (created_at, id) < (SELECT created_at, id FROM administrative_audit_events WHERE id = ?1))
+		  AND (?2 = '' OR actor = ?2)
+		  AND (?3 = '' OR substr(action, 1, length(?3)) = ?3)
+		ORDER BY created_at DESC, id DESC LIMIT ?4`, q.Before, q.Actor, q.ActionPrefix, q.Limit)
 	if err != nil {
 		return nil, err
 	}

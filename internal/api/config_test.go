@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,13 @@ func TestConfigValidation(t *testing.T) {
 			"TEMPORA_MAILBOX_KEY_VERSION": "2", "TEMPORA_MAILBOX_PREVIOUS_KEY": strings.Repeat("p", 32),
 			"TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION": "2",
 		},
-		"local part too short": {"TEMPORA_MAILBOX_LOCAL_PART_LENGTH": "6"},
+		"local part too short":      {"TEMPORA_MAILBOX_LOCAL_PART_LENGTH": "6"},
+		"short admin key":           {"TEMPORA_ADMIN_KEY": "short"},
+		"bad admin network":         {"TEMPORA_ADMIN_ALLOWED_NETWORKS": "10.0.0.0/8,office"},
+		"session shorter than idle": {"TEMPORA_ADMIN_IDLE_TIMEOUT": "2h", "TEMPORA_ADMIN_SESSION_LIFETIME": "1h"},
+		"mailer status not http":    {"TEMPORA_MAILER_STATUS_URL": "ftp://mailer/status"},
+		"webhook with credentials":  {"TEMPORA_ALERT_WEBHOOK_URL": "https://user:pw@hooks.example/x"},
+		"backup interval too short": {"TEMPORA_BACKUP_INTERVAL": "10m"},
 	}
 	for name, env := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -120,5 +127,22 @@ func TestConfigPreviewOrigins(t *testing.T) {
 		if (len(errs) == 0) != c.ok {
 			t.Errorf("preview=%q app=%q: errs=%v, want ok=%v", c.preview, c.app, errs, c.ok)
 		}
+	}
+}
+
+func TestConfigAdministration(t *testing.T) {
+	c, err := load(map[string]string{
+		"TEMPORA_ADMIN_ALLOWED_NETWORKS": "192.0.2.0/24, 2001:db8::1, 10.1.2.3/8",
+		"TEMPORA_BACKUP_INTERVAL":        "0",
+		"TEMPORA_MAILER_STATUS_URL":      "http://mailer:8082/internal/v1/status",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(c.AdminNetworks); got != "[192.0.2.0/24 2001:db8::1/128 10.0.0.0/8]" {
+		t.Errorf("networks = %s", got)
+	}
+	if c.BackupInterval != 0 || c.BackupKeep != 7 || c.AdminIdleTimeout != 30*time.Minute || c.AdminKey != "" {
+		t.Errorf("unexpected: %+v", c)
 	}
 }

@@ -7,8 +7,9 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
-	"sync/atomic"
 	"time"
+
+	"github.com/nlunga/tempora/internal/api/admin"
 
 	"github.com/nlunga/tempora/internal/api/events"
 
@@ -78,13 +79,25 @@ type Services struct {
 	Health   *domainhealth.Checker
 	// HealthChecks reports whether automatic DNS checks are enabled.
 	HealthChecks bool
+	// Accounts manages administrator accounts and sessions.
+	Accounts *admin.Service
 }
 
 // NewServices builds the services over a store.
-func NewServices(store *sqlite.Store, cfg Config) *Services {
+func NewServices(store *sqlite.Store, cfg Config) (*Services, error) {
 	auditLog := audit.New(store)
+	accounts, err := admin.New(store, auditLog, admin.Config{
+		IdleTimeout: cfg.AdminIdleTimeout, AbsoluteTimeout: cfg.AdminSessionLifetime,
+		MaxFailures: admin.DefaultConfig.MaxFailures, LockoutDuration: admin.DefaultConfig.LockoutDuration,
+	}, cfg.AdminKey)
+	if err != nil {
+		return nil, fmt.Errorf("TEMPORA_ADMIN_KEY: %w", err)
+	}
 	set := settings.New(store, auditLog, store, domain.Settings{
 		UserSelection: cfg.DomainUserSelection, Strategy: cfg.DomainStrategy, Preferred: cfg.DomainPreferred,
+	}).WithMailboxDefaults(settings.Mailbox{
+		Lifetime: cfg.MailboxLifetime, MaxLifetime: cfg.MailboxMaxLifetime, MaxExtensions: cfg.MailboxMaxExtension,
+		MaxPerClient: cfg.MaxMailboxesPerClient, GenerationEnabled: cfg.GenerationEnabled,
 	})
 	domains := domain.NewService(store, set, rand.IntN)
 	return &Services{
@@ -92,7 +105,8 @@ func NewServices(store *sqlite.Store, cfg Config) *Services {
 		Admin:        domain.NewAdmin(domains, auditLog),
 		Health:       domainhealth.NewChecker(net.DefaultResolver, domainhealth.Config{MXHosts: cfg.ExpectedMX, PublicIPs: cfg.PublicIPs}),
 		HealthChecks: cfg.HealthChecks,
-	}
+		Accounts:     accounts,
+	}, nil
 }
 
 // Run starts the public and internal listeners and background workers, and
@@ -107,7 +121,10 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			logger.Error("closing database", "error", err)
 		}
 	}()
-	svc := NewServices(sqlite.New(db), cfg)
+	svc, err := NewServices(sqlite.New(db), cfg)
+	if err != nil {
+		return err
+	}
 	store, domains := svc.Store, svc.Domains
 	created, err := domains.Bootstrap(ctx, cfg.Domains)
 	if err != nil {
@@ -133,14 +150,11 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	mailboxes := mailbox.NewService(store, domains, keys, mailbox.Config{
 		Lifetime: cfg.MailboxLifetime, MaxLifetime: cfg.MailboxMaxLifetime,
 		MaxExtensions: cfg.MailboxMaxExtension, LocalPartLength: cfg.LocalPartLength,
-	})
+	}).WithPolicy(svc.Settings)
 	resolver, err := clientip.New(cfg.TrustedProxies)
 	if err != nil {
 		return err
 	}
-	generation := &atomic.Bool{}
-	generation.Store(cfg.GenerationEnabled)
-
 	files, err := attachments.New(cfg.AttachmentDir)
 	if err != nil {
 		return err
@@ -165,9 +179,9 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		Limits: httpapi.Limits{
 			CreatePerHour: cfg.CreatePerHour, CreateBurst: cfg.CreateBurst,
 			APIPerMinute: cfg.APIPerMinute, AuthFailuresPerMinute: cfg.AuthFailuresPerMinute,
-			MaxMailboxesPerClient: cfg.MaxMailboxesPerClient, MaxTrackedClients: 100_000,
+			MaxTrackedClients: 100_000,
 		},
-		GenerationEnabled: generation,
+		Runtime: svc.Settings,
 		Events: events.New(events.Limits{
 			MaxSubscribers: 2000, MaxPerClient: 6, MailboxesPerSub: 20, SubscriberBacklog: 16,
 		}),

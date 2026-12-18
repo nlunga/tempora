@@ -23,13 +23,23 @@ type mailboxJSON struct {
 
 func ts(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
 
-func (a *api) mailboxView(m mailbox.Mailbox) mailboxJSON {
+func mailboxView(p mailbox.Policy, m mailbox.Mailbox) mailboxJSON {
 	return mailboxJSON{
 		ID: m.ID, Address: m.Address, Domain: m.Domain,
 		CreatedAt: ts(m.CreatedAt), ExpiresAt: ts(m.ExpiresAt),
-		MaxExpiresAt:        ts(a.mailboxes.MaxExpiry(m)),
-		ExtensionsRemaining: a.mailboxes.ExtensionsRemaining(m),
+		MaxExpiresAt:        ts(p.MaxExpiry(m)),
+		ExtensionsRemaining: p.ExtensionsRemaining(m),
 	}
+}
+
+// writeMailbox responds with the mailbox under the current lifetime policy.
+func (a *api) writeMailbox(w http.ResponseWriter, r *http.Request, status int, m mailbox.Mailbox) {
+	p, err := a.mailboxes.Policy(r.Context())
+	if err != nil {
+		a.internalError(w, r, "load mailbox policy", err)
+		return
+	}
+	httpx.JSON(w, status, map[string]any{"data": mailboxView(p, m)})
 }
 
 // authorize loads the mailbox for id using the credential cookie the client
@@ -93,7 +103,17 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(w, r, &req); err != nil && !errors.Is(err, errEmptyBody) {
 		return
 	}
-	if !a.generationEnabled() {
+	enabled, err := a.runtime.GenerationEnabled(r.Context())
+	if err != nil {
+		a.internalError(w, r, "load generation setting", err)
+		return
+	}
+	maxAllowed, err := a.runtime.MaxMailboxesPerClient(r.Context())
+	if err != nil {
+		a.internalError(w, r, "load mailbox limit", err)
+		return
+	}
+	if !enabled {
 		httpx.Error(w, r, http.StatusServiceUnavailable, "generation_disabled",
 			"New addresses are temporarily unavailable. Please try again later.")
 		return
@@ -103,7 +123,7 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "list client mailboxes", err)
 		return
 	}
-	if len(active) >= a.limits.MaxMailboxesPerClient {
+	if len(active) >= maxAllowed {
 		httpx.Error(w, r, http.StatusConflict, "mailbox_limit_reached",
 			"You have reached the maximum number of active addresses. Delete one to create another.")
 		return
@@ -123,7 +143,7 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookies.set(w, m, token, a.now())
-	httpx.JSON(w, http.StatusCreated, map[string]any{"data": a.mailboxView(m)})
+	a.writeMailbox(w, r, http.StatusCreated, m)
 }
 
 // GET /api/v1/addresses
@@ -133,13 +153,23 @@ func (a *api) listAddresses(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "list client mailboxes", err)
 		return
 	}
+	p, err := a.mailboxes.Policy(r.Context())
+	if err != nil {
+		a.internalError(w, r, "load mailbox policy", err)
+		return
+	}
+	maxAllowed, err := a.runtime.MaxMailboxesPerClient(r.Context())
+	if err != nil {
+		a.internalError(w, r, "load mailbox limit", err)
+		return
+	}
 	views := make([]mailboxJSON, 0, len(active))
 	for _, m := range active {
-		views = append(views, a.mailboxView(m))
+		views = append(views, mailboxView(p, m))
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 		"addresses":   views,
-		"max_allowed": a.limits.MaxMailboxesPerClient,
+		"max_allowed": maxAllowed,
 	}})
 }
 
@@ -149,7 +179,7 @@ func (a *api) getAddress(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"data": a.mailboxView(m)})
+	a.writeMailbox(w, r, http.StatusOK, m)
 }
 
 // POST /api/v1/addresses/{id}/refresh — extend the mailbox lifetime.
@@ -168,7 +198,7 @@ func (a *api) refreshAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookies.set(w, m, token, a.now())
-	httpx.JSON(w, http.StatusOK, map[string]any{"data": a.mailboxView(m)})
+	a.writeMailbox(w, r, http.StatusOK, m)
 }
 
 // DELETE /api/v1/addresses/{id}

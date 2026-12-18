@@ -55,13 +55,11 @@ func newStack(t *testing.T) *stack {
 		t.Fatal(err)
 	}
 	resolver, _ := clientip.New(clientip.DefaultTrusted)
-	gen := &atomic.Bool{}
-	gen.Store(true)
 	deps := httpapi.Deps{
 		Logger: log, InternalToken: token, Mailboxes: env.Mailboxes, Domains: env.Domains, Messages: env.Store,
 		ClientIP: resolver, Limits: httpapi.Limits{CreatePerHour: 100, CreateBurst: 100, APIPerMinute: 1000,
-			AuthFailuresPerMinute: 100, MaxMailboxesPerClient: 10, MaxTrackedClients: 100},
-		GenerationEnabled: gen, Now: env.Clock.Now, Attachments: files,
+			AuthFailuresPerMinute: 100, MaxTrackedClients: 100},
+		Runtime: env.Settings, Now: env.Clock.Now, Attachments: files,
 		Ingest: ingest.New(env.Store, files, ingest.Limits{MaxMessageBytes: 1 << 20, MaxAttachmentBytes: 1 << 20,
 			MaxAttachments: 10, MaxTextBytes: contract.MaxTextBodyBytes, MaxHTMLBytes: contract.MaxHTMLBodyBytes}).WithClock(env.Clock.Now),
 	}
