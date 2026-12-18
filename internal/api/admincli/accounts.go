@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nlunga/tempora/internal/api/admin"
+	"github.com/nlunga/tempora/internal/api/backup"
 	"github.com/nlunga/tempora/internal/api/settings"
 )
 
@@ -229,4 +230,43 @@ func (c *CLI) mailboxesCmd(ctx context.Context, args []string) error {
 	c.printf("Address generation:      %s\nMailbox lifetime:        %s\nMaximum lifetime:        %s\nExtensions allowed:      %d\nAddresses per browser:   %d\n",
 		map[bool]string{true: "enabled", false: "DISABLED"}[m.GenerationEnabled], m.Lifetime, m.MaxLifetime, m.MaxExtensions, m.MaxPerClient)
 	return nil
+}
+
+func (c *CLI) backupCmd(ctx context.Context, args []string) error {
+	sub := "status"
+	if len(args) > 0 {
+		sub, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+	actor := actorFlag(fs)
+	if _, err := parse(fs, args, 0); err != nil {
+		return err
+	}
+	var (
+		st  backup.Status
+		err error
+	)
+	switch sub {
+	case "run":
+		st, err = c.svc.Backups.Run(ctx, *actor)
+	case "status":
+		st, err = c.svc.Backups.Status(ctx)
+	default:
+		return usageErr("backup takes run or status")
+	}
+	if st.LastAttempt == nil && err == nil {
+		c.printf("No backup has been made yet.\n")
+	}
+	if st.LastSuccess != nil {
+		c.printf("Last successful backup: %s (%s, %d bytes)\n", st.LastSuccess.UTC().Format(time.RFC3339), st.LastFile, st.LastSizeBytes)
+	}
+	if st.LastError != "" {
+		c.printf("Last attempt failed:    %s\n", st.LastError)
+	}
+	schedule := "disabled"
+	if st.ScheduleEnabled {
+		schedule = fmt.Sprintf("every %s, keeping %d", time.Duration(st.IntervalSeconds)*time.Second, st.Keep)
+	}
+	c.printf("Schedule:               %s\nBackups on disk:        %d\n", schedule, st.Files)
+	return err
 }

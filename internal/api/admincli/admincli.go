@@ -42,6 +42,10 @@ Mailbox settings (apply immediately to new addresses and later extensions):
   tempora-api mailboxes settings [--generation=true|false] [--lifetime=2h] [--max-lifetime=24h]
                                  [--max-extensions=n] [--max-per-client=n] [--reset]
 
+Backups (copies of the core database in TEMPORA_BACKUP_DIR):
+  tempora-api backup run        back up now (also runs on TEMPORA_BACKUP_INTERVAL)
+  tempora-api backup status
+
 Administrator accounts (passwords are generated and shown once unless --password-stdin):
   tempora-api admin users list
   tempora-api admin users add <username> [--role=admin|viewer] [--password-stdin]
@@ -87,6 +91,8 @@ func (c *CLI) Run(ctx context.Context, args []string) error {
 		return c.adminCmd(ctx, args[1:])
 	case "mailboxes":
 		return c.mailboxesCmd(ctx, args[1:])
+	case "backup":
+		return c.backupCmd(ctx, args[1:])
 	case "domains":
 		if len(args) < 2 {
 			return usageErr("missing domains subcommand")

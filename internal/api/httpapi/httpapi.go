@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/nlunga/tempora/internal/platform/metrics"
+
 	"github.com/nlunga/tempora/internal/api/attachments"
 	"github.com/nlunga/tempora/internal/api/domain"
 	"github.com/nlunga/tempora/internal/api/events"
@@ -59,6 +61,12 @@ type Deps struct {
 	ClientIP      *clientip.Resolver
 	SecureCookie  bool
 	Limits        Limits
+	// Admin enables the administration API. Optional.
+	Admin *AdminDeps
+	// Metrics counts traffic and abuse signals. Optional.
+	Metrics *Metrics
+	// Registry is exported at GET /internal/v1/metrics. Optional.
+	Registry *metrics.Registry
 	// Runtime supplies administrator-controlled settings, read per request.
 	Runtime RuntimeSettings
 	Now     func() time.Time
@@ -86,6 +94,7 @@ type api struct {
 	cookies       cookieJar
 	limits        Limits
 	runtime       RuntimeSettings
+	metrics       *Metrics
 	now           func() time.Time
 	createLimit   *ratelimit.Limiter
 	apiLimit      *ratelimit.Limiter
@@ -101,7 +110,7 @@ func Public(d Deps) http.Handler {
 		logger: d.Logger, mailboxes: d.Mailboxes, domains: d.Domains, messages: d.Messages, files: d.Attachments, events: d.Events,
 		previews: d.Previews, previewOrigin: d.PreviewOrigin,
 		clientIP: d.ClientIP, cookies: cookieJar{secure: d.SecureCookie}, limits: d.Limits,
-		runtime: d.Runtime, now: d.Now,
+		runtime: d.Runtime, metrics: d.Metrics, now: d.Now,
 		createLimit:  ratelimit.New(d.Limits.CreatePerHour, time.Hour, d.Limits.CreateBurst, d.Limits.MaxTrackedClients),
 		apiLimit:     ratelimit.New(d.Limits.APIPerMinute, time.Minute, d.Limits.APIPerMinute, d.Limits.MaxTrackedClients),
 		authFailures: ratelimit.New(d.Limits.AuthFailuresPerMinute, time.Minute, d.Limits.AuthFailuresPerMinute, d.Limits.MaxTrackedClients),
@@ -114,13 +123,21 @@ func Public(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/ready", readyHandler(d))
 
 	for _, rt := range a.routes() {
-		mux.Handle(rt.pattern, a.limit(a.apiLimit, rt.handler))
+		mux.Handle(rt.pattern, a.limit(a.apiLimit, limiterAPI, rt.handler))
+	}
+	if d.Admin != nil {
+		perMin := max(1, d.Admin.LoginPerMinute)
+		adm := &adminAPI{api: a, d: *d.Admin,
+			loginLimit: ratelimit.New(perMin, time.Minute, perMin, d.Limits.MaxTrackedClients)}
+		for _, rt := range adm.routes() {
+			mux.Handle(rt.pattern, a.limit(a.apiLimit, limiterAPI, rt.handler))
+		}
 	}
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", "The requested endpoint does not exist.")
 	})
-	return httpx.Observe(d.Logger, httpx.SecurityHeaders(csrf(mux)))
+	return httpx.ObserveFunc(d.Logger, httpx.SecurityHeaders(csrf(mux)), a.metrics.observe)
 }
 
 type route struct {
@@ -133,7 +150,7 @@ type route struct {
 func (a *api) routes() []route {
 	return []route{
 		{"GET /api/v1/domains", a.listDomains},
-		{"POST /api/v1/addresses", a.limit(a.createLimit, a.createAddress)},
+		{"POST /api/v1/addresses", a.limit(a.createLimit, limiterCreate, a.createAddress)},
 		{"GET /api/v1/addresses", a.listAddresses},
 		{"GET /api/v1/addresses/{id}", a.getAddress},
 		{"POST /api/v1/addresses/{id}/refresh", a.refreshAddress},
@@ -161,6 +178,12 @@ func Internal(d Deps) http.Handler {
 	mux.HandleFunc("GET "+contract.PathDomainPrefix+"{name}", in.domain)
 	mux.HandleFunc("GET "+contract.PathRecipientPrefix+"{address}", in.recipient)
 	mux.HandleFunc("POST "+contract.PathMessages, in.messages)
+	if d.Registry != nil {
+		mux.HandleFunc("GET /internal/v1/metrics", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+			d.Registry.WriteText(w)
+		})
+	}
 	return httpx.Observe(d.Logger, svcauth.Require(d.InternalToken, d.Logger, mux))
 }
 

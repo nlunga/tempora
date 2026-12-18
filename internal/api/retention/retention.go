@@ -11,6 +11,7 @@ package retention
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -48,6 +49,39 @@ type Worker struct {
 	now    func() time.Time
 
 	lastOrphanSweep time.Time
+
+	mu   sync.Mutex
+	last Status
+}
+
+// Status describes the most recent sweep, for monitoring.
+type Status struct {
+	At     time.Time `json:"at"`
+	Result Result    `json:"result"`
+	Error  string    `json:"error,omitempty"`
+	// Totals since the process started.
+	TotalExpired int `json:"total_expired"`
+	TotalPurged  int `json:"total_purged"`
+	TotalOrphans int `json:"total_orphan_files"`
+}
+
+// Last returns the most recent sweep's status (zero before the first).
+func (w *Worker) Last() Status {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last
+}
+
+func (w *Worker) record(at time.Time, r Result, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.last.At, w.last.Result, w.last.Error = at, r, ""
+	if err != nil {
+		w.last.Error = err.Error()
+	}
+	w.last.TotalExpired += r.Expired
+	w.last.TotalPurged += r.Purged
+	w.last.TotalOrphans += r.OrphanFiles
 }
 
 // NewWorker returns a retention worker.
@@ -103,6 +137,9 @@ func (w *Worker) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		r, err := w.Sweep(ctx)
+		if ctx.Err() == nil {
+			w.record(w.now(), r, err)
+		}
 		switch {
 		case err != nil && ctx.Err() == nil:
 			w.logger.Error("retention sweep failed", "error", err, "expired", r.Expired, "purged", r.Purged)

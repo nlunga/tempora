@@ -10,6 +10,7 @@
 //	tempora-api audit       show recent administrative changes
 //	tempora-api mailboxes settings ...  view or change mailbox lifetimes and generation
 //	tempora-api admin users ...         manage administrator accounts
+//	tempora-api backup [run|status]     back up the database now, or show backup status
 package main
 
 import (
@@ -70,7 +71,7 @@ func run(cmd string) error {
 			return err
 		}
 		return db.Close()
-	case "domains", "audit", "admin", "mailboxes":
+	case "domains", "audit", "admin", "mailboxes", "backup":
 		// Admin commands log only warnings so their output stays readable.
 		quiet := logging.New(os.Stderr, "tempora-api", "text", "warn")
 		db, err := api.OpenDatabase(ctx, cfg, quiet)
@@ -78,7 +79,7 @@ func run(cmd string) error {
 			return err
 		}
 		defer func() { _ = db.Close() }()
-		svc, err := api.NewServices(sqlite.New(db), cfg)
+		svc, err := api.NewServices(sqlite.New(db), cfg, quiet)
 		if err != nil {
 			return err
 		}

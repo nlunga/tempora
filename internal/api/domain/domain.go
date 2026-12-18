@@ -71,7 +71,17 @@ var (
 	ErrNotFound          = errors.New("domain not found")
 	ErrExists            = errors.New("domain already exists")
 	ErrInUse             = errors.New("domain still has addresses")
+	// ErrInvalid matches (errors.Is) every input validation error.
+	ErrInvalid = errors.New("invalid domain input")
 )
+
+// invalidError is a validation error whose message is shown as-is.
+type invalidError struct{ msg string }
+
+func (e *invalidError) Error() string        { return e.msg }
+func (e *invalidError) Is(target error) bool { return target == ErrInvalid }
+
+func invalid(format string, args ...any) error { return &invalidError{fmt.Sprintf(format, args...)} }
 
 // Rotation strategies for automatic domain assignment.
 const (
@@ -167,7 +177,7 @@ var hostnameRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-
 func NormalizeName(name string) (string, error) {
 	n := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
 	if len(n) < 3 || len(n) > 253 || !hostnameRE.MatchString(n) {
-		return "", fmt.Errorf("invalid domain name %q", name)
+		return "", invalid("invalid domain name %q", name)
 	}
 	return n, nil
 }

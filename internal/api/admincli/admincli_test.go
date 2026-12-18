@@ -4,9 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/nlunga/tempora/internal/api/backup"
 
 	"github.com/nlunga/tempora/internal/api/admin"
 
@@ -53,6 +59,8 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	svc.Accounts = accounts.WithClock(env.Clock.Now)
+	svc.Backups = backup.New(env.DB, env.Store, svc.Audit, backup.Config{Dir: filepath.Join(t.TempDir(), "backups"), Interval: 24 * time.Hour, Keep: 2},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	c := New(svc, out)
 	c.now = env.Clock.Now
 	return &harness{env: env, cli: c, out: out}
@@ -215,4 +223,13 @@ func TestMailboxSettingsCommand(t *testing.T) {
 	_ = h.fail(t, "mailboxes", "settings", "--lifetime=1m")
 	contains(t, h.run(t, "mailboxes", "settings", "--reset"), "enabled", "2h0m0s")
 	contains(t, h.run(t, "audit"), "settings.mailbox.update", "settings.mailbox.reset")
+}
+
+func TestBackupCommand(t *testing.T) {
+	h := newHarness(t)
+	contains(t, h.run(t, "backup", "status"), "No backup has been made yet", "every 24h0m0s, keeping 2", "Backups on disk:        0")
+	contains(t, h.run(t, "backup", "run", "--actor=ops"), "Last successful backup:", "Backups on disk:        1")
+	contains(t, h.run(t, "backup"), "Last successful backup:")
+	_ = h.fail(t, "backup", "explode")
+	contains(t, h.run(t, "audit"), "backup.run", "ops")
 }

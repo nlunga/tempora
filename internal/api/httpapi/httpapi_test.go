@@ -662,7 +662,7 @@ func TestRoutesAreDocumented(t *testing.T) {
 		}
 	}
 	a := &api{}
-	for _, rt := range a.routes() {
+	for _, rt := range append(a.routes(), (&adminAPI{api: a}).routes()...) {
 		method, path, _ := strings.Cut(rt.pattern, " ")
 		rel := strings.TrimPrefix(path, "/api/v1")
 		block, ok := paths[rel]

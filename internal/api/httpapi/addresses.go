@@ -48,6 +48,7 @@ func (a *api) writeMailbox(w http.ResponseWriter, r *http.Request, status int, m
 func (a *api) authorize(w http.ResponseWriter, r *http.Request, id string) (mailbox.Mailbox, string, bool) {
 	clientKey := a.clientIP.Key(r)
 	if a.authFailures.Exhausted(clientKey) {
+		a.metrics.rateLimit(limiterAuth)
 		tooMany(w, r, time.Minute, "Too many failed attempts. Please wait and try again.")
 		return mailbox.Mailbox{}, "", false
 	}
@@ -61,6 +62,7 @@ func (a *api) authorize(w http.ResponseWriter, r *http.Request, id string) (mail
 		httpx.Error(w, r, http.StatusGone, "mailbox_expired", "This mailbox has expired.")
 	case errors.Is(err, mailbox.ErrNotFound):
 		a.authFailures.Allow(clientKey)
+		a.metrics.authFailure()
 		if present {
 			a.cookies.clear(w, id)
 		}
@@ -72,6 +74,7 @@ func (a *api) authorize(w http.ResponseWriter, r *http.Request, id string) (mail
 }
 
 func (a *api) internalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	a.metrics.internalError()
 	a.logger.Error(op, "error", err, "request_id", httpx.RequestID(r.Context()))
 	httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
 }
@@ -142,6 +145,7 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "create mailbox", err)
 		return
 	}
+	a.metrics.mailboxCreated()
 	a.cookies.set(w, m, token, a.now())
 	a.writeMailbox(w, r, http.StatusCreated, m)
 }
