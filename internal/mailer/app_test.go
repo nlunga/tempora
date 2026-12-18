@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlunga/tempora/internal/mailer/intake"
+
 	"github.com/nlunga/tempora/internal/api/httpapi"
 	"github.com/nlunga/tempora/internal/platform/svcauth"
 )
@@ -82,5 +84,21 @@ func TestHealthReadinessAndStatusAuth(t *testing.T) {
 	}
 	if rr := get(t, h, "/internal/v1/status", true); rr.Code != http.StatusOK {
 		t.Errorf("authenticated status = %d", rr.Code)
+	}
+}
+
+// TestLMTPListensOnTCP guards against go-smtp's LMTP default of a unix
+// socket, which fails on a read-only container filesystem and is
+// unreachable from the Postfix container.
+func TestLMTPListensOnTCP(t *testing.T) {
+	svc := newService(t, "http://127.0.0.1:1")
+	svc.cfg.LMTPAddr = "127.0.0.1:0"
+	in := &intake.Intake{}
+	srv := svc.lmtpServer(in)
+	if srv.Network != "tcp" || !srv.LMTP || srv.Addr != "127.0.0.1:0" {
+		t.Fatalf("lmtp server network=%q lmtp=%v addr=%q", srv.Network, srv.LMTP, srv.Addr)
+	}
+	if in.MaxBytes != svc.cfg.MaxMessageBytes+1<<20 {
+		t.Fatalf("intake limit %d not aligned with server limit", in.MaxBytes)
 	}
 }
