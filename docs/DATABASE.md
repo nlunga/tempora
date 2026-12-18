@@ -168,6 +168,9 @@ every use, so changes apply without a restart.
 | `domains.user_selection` | boolean |
 | `domains.strategy` | `"least_recently_used"` \| `"weighted_random"` \| `"preferred"` |
 | `domains.preferred` | domain name or `""` |
+| `mailbox.lifetime_seconds`, `mailbox.max_lifetime_seconds`, `mailbox.max_extensions`, `mailbox.max_per_client` | integers (Phase 8); a stored value outside the allowed bounds is ignored in favour of the default |
+| `generation.enabled` | boolean (Phase 8) |
+| `ops.backup.last` | operational state, not a setting: the last backup attempt (time, file, size, duration, error) |
 
 ### `administrative_audit_events`
 Privileged configuration changes.
@@ -183,6 +186,34 @@ Privileged configuration changes.
 
 - **Indexes:** (`created_at` DESC).
 - **Retention:** kept permanently for now; a configurable retention arrives with the admin interface (Phase 8).
+
+### `admin_users` (migration 00005)
+
+Administrator accounts, created only with the CLI.
+
+| Column | Notes |
+|---|---|
+| `id` | 26-char time-ordered ID |
+| `username` | Unique, stored lower-case, 3–64 characters |
+| `role` | `admin` or `viewer` |
+| `password_hash` | argon2id PHC string; never logged or returned |
+| `totp_secret` | MFA secret encrypted with AES-256-GCM under a key derived from `TEMPORA_ADMIN_KEY` (the user ID is bound as associated data); `NULL` without MFA |
+| `failed_attempts`, `locked_until` | Lockout state (5 failures → 15 minutes) |
+| `last_login_at`, `created_at`, `updated_at` | epoch ms |
+
+### `admin_sessions` (migration 00005)
+
+Server-side admin sessions. `id` is the SHA-256 of the token in the
+admin's cookie; the token itself is never stored. `last_seen_at` (updated at
+most once a minute) and `expires_at` enforce the idle and absolute
+timeouts. Rows cascade when the account is deleted. Expired rows are
+rejected on use and purged whenever an administrator signs in.
+
+## Backups
+
+The API writes consistent snapshots of this database with `VACUUM INTO`
+on a dedicated connection, on a schedule and on demand. See
+[MONITORING.md](MONITORING.md#backups) for files, retention and restore.
 
 ## Queue database (`tempora-mailer`)
 

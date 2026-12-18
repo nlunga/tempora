@@ -38,19 +38,48 @@ local development.
 | `TEMPORA_DOMAIN_HEALTH_HISTORY` | `2160h` | How long health status changes are kept (90 days). |
 | `TEMPORA_DOMAIN_EXPECTED_MX` | `TEMPORA_MX_HOSTNAME` (compose) | MX hostname(s) receiving domains must point to. When unset, MX targets are not verified. |
 | `TEMPORA_DOMAIN_PUBLIC_IPS` | — | Optional public IPs the MX hostname must resolve to. |
-| `TEMPORA_MAILBOX_LIFETIME` | `2h` | Initial lifetime and extension step (5m–7d). |
-| `TEMPORA_MAILBOX_MAX_LIFETIME` | `24h` | Hard cap from creation, including extensions. |
-| `TEMPORA_MAILBOX_MAX_EXTENSIONS` | `3` | Extensions allowed per mailbox (0–100). |
+| `TEMPORA_MAILBOX_LIFETIME` | `2h` | Initial lifetime and extension step (5m–7d). Runtime-adjustable default ¹. |
+| `TEMPORA_MAILBOX_MAX_LIFETIME` | `24h` | Hard cap from creation, including extensions. Runtime-adjustable default ¹. |
+| `TEMPORA_MAILBOX_MAX_EXTENSIONS` | `3` | Extensions allowed per mailbox (0–100). Runtime-adjustable default ¹. |
 | `TEMPORA_MAILBOX_LOCAL_PART_LENGTH` | `12` | Random characters in the local part (10–32; 5 bits each). |
-| `TEMPORA_MAILBOX_MAX_PER_CLIENT` | `5` | Simultaneously active mailboxes per browser (1–20). |
+| `TEMPORA_MAILBOX_MAX_PER_CLIENT` | `5` | Simultaneously active mailboxes per browser (1–20). Runtime-adjustable default ¹. |
 | `TEMPORA_MAILBOX_TOMBSTONE_RETENTION` | `720h` | How long ended mailbox records are kept so addresses are never reused. |
 | `TEMPORA_RETENTION_INTERVAL` | `1m` | Expiry/purge sweep interval. |
 | `TEMPORA_COOKIE_SECURE` | `true` | Use `__Host-` + `Secure` cookies. Set `false` only for plain-HTTP local testing. |
 | `TEMPORA_TRUSTED_PROXIES` | loopback + private ranges | CIDRs whose `X-Forwarded-For` is trusted (the reverse proxy). |
-| `TEMPORA_GENERATION_ENABLED` | `true` | Emergency switch: `false` stops new address creation. |
+| `TEMPORA_GENERATION_ENABLED` | `true` | Emergency switch: `false` stops new address creation. Runtime-adjustable default ¹. |
 | `TEMPORA_RATE_CREATE_PER_HOUR` / `TEMPORA_RATE_CREATE_BURST` | `10` / `5` | Address creation limit per client. |
 | `TEMPORA_RATE_API_PER_MINUTE` | `300` | General API limit per client. |
 | `TEMPORA_RATE_AUTH_FAILURES_PER_MINUTE` | `30` | Failed mailbox authorizations before a client is temporarily blocked. |
+
+¹ Administrators can override these at runtime (console *Settings* or
+`tempora-api mailboxes settings`). The stored value wins until it is reset;
+see [ADMIN_MANUAL.md](ADMIN_MANUAL.md#runtime-settings).
+
+### Administration, monitoring and backups (tempora-api)
+
+| Variable | Default | Description |
+|---|---|---|
+| `TEMPORA_ADMIN_KEY_FILE` / `TEMPORA_ADMIN_KEY` | — | Key (≥ 32 chars) that encrypts administrator MFA secrets. Optional, but without it MFA can't be enabled. Docker reads `secrets/admin_key` (`make secrets`). Changing it makes existing MFA enrolments unusable: disable and re-enable MFA. |
+| `TEMPORA_ADMIN_ALLOWED_NETWORKS` | — (any) | Comma-separated CIDRs or IPs allowed to use the admin API and console; others get `404`. |
+| `TEMPORA_ADMIN_IDLE_TIMEOUT` | `30m` | Admin session idle timeout (5m–8h). |
+| `TEMPORA_ADMIN_SESSION_LIFETIME` | `12h` | Absolute admin session lifetime (15m–7d). |
+| `TEMPORA_ADMIN_LOGIN_PER_MINUTE` | `10` | Admin sign-in attempts per client per minute. |
+| `TEMPORA_MAILER_STATUS_URL` | — | The mailer's status endpoint (`http://mailer:8082/internal/v1/status` in Docker). Empty: mail flow isn't monitored. |
+| `TEMPORA_ALERT_WEBHOOK_URL` | — | http(s) URL that receives alert JSON (no credentials in the URL). |
+| `TEMPORA_ALERT_INTERVAL` | `1m` | Alert evaluation interval (10s–1h). |
+| `TEMPORA_ALERT_QUEUE_DEPTH` | `500` | `queue.depth` threshold (jobs). |
+| `TEMPORA_ALERT_QUEUE_AGE` | `10m` | `queue.age` threshold. |
+| `TEMPORA_ALERT_DISK_FREE_PERCENT` | `10` | `disk.low` threshold. |
+| `TEMPORA_ALERT_ERROR_RATE_PERCENT` | `5` | `api.errors` threshold (server errors in 5 min). |
+| `TEMPORA_ALERT_SMTP_REJECT_PERCENT` | `80` | `smtp.rejections` threshold (unknown recipients per hour). |
+| `TEMPORA_ALERT_AUTH_FAILURES` | `200` | `abuse.auth_failures` threshold (failed mailbox authorizations in 5 min). |
+| `TEMPORA_ALERT_BACKUP_MAX_AGE` | `36h` | `backup.stale` threshold. |
+| `TEMPORA_BACKUP_DIR` | `$TEMPORA_API_DATA_DIR/backups` (`/backups` in Docker) | Database backup directory. |
+| `TEMPORA_BACKUP_INTERVAL` | `24h` | Scheduled backup interval; `0` disables it, otherwise at least `1h`. |
+| `TEMPORA_BACKUP_KEEP` | `7` | Backups kept (1–365). |
+
+See [MONITORING.md](MONITORING.md) for what each alert means.
 
 **Client identity for rate limits:** the client is the IPv4 address or IPv6
 /64, reduced to an HMAC under a per-process random key. Raw IPs are never
@@ -97,6 +126,7 @@ this from one `.env` entry each.
 | `TEMPORA_MAILER_MAX_ATTEMPTS` | `12` | Delivery attempts to the API before a job is marked `failed` (≈ 5 h with backoff from 30 s, capped at 1 h). |
 | `TEMPORA_MAILER_JOB_RETENTION` | `24h` | How long delivered and dropped jobs are kept for inspection. |
 | `TEMPORA_MAILER_FAILED_RETENTION` | `72h` | How long failed jobs and their raw messages are kept for recovery. |
+| `TEMPORA_MAILER_SMTP_PROBE_ADDR` | — (`postfix:25` in Docker) | SMTP listener probed every 30 s for a `220` greeting (reported in status and the `smtp.down` alert). Empty disables the probe. |
 
 ## Postfix container
 

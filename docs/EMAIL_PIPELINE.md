@@ -123,8 +123,14 @@ docker compose exec mailer tempora-mailer queue retry --all-failed
 ```
 
 The authenticated status endpoint (`GET /internal/v1/status` on `mailer:8082`)
-reports job counts per state, the age of the oldest unfinished job, and API
-reachability.
+reports job counts per state, the age of the oldest unfinished job, recent
+failed or retrying jobs (error text only), API reachability, the SMTP
+listener probe (`smtp`), mail-flow counters (`traffic`: recipient checks,
+domain-table lookups, LMTP results, deliveries, size rejections, delivery
+latency), and the latest warnings and errors (`logs`). The core API reads it
+for the admin console and alerts, which is the easiest place to watch the
+queue; see [MONITORING.md](MONITORING.md). Prometheus metrics are served at
+`/internal/v1/metrics` behind the same token.
 
 ### Recovery procedures
 
