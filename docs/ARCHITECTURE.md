@@ -124,13 +124,41 @@ sequenceDiagram
   A->>A: tx insert, UNIQUE(address_id, ingest_key)
 ```
 
-## Mailbox authorization *(planned — Phase 3)*
+## Mailbox authorization (implemented in Phase 3)
 
-Public address and opaque mailbox ID are separate from a 256-bit access
-token. Only `HMAC-SHA256(pepper, token)` is stored. The token travels in a
-`__Host-tm_<id>` cookie (HttpOnly, Secure, SameSite=Strict). Every inbox,
-message and attachment query joins through the owning mailbox and checks the
-credential and expiry in the same query.
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as tempora-api
+  participant D as core DB
+  B->>A: POST /api/v1/addresses (X-Tempora-Request: 1)
+  A->>A: pick eligible domain, random local part, random id, 256-bit token
+  A->>D: INSERT address + HMAC(key, id‖token) (one tx)
+  A-->>B: 201 {id, address, expires_at} + Set-Cookie __Host-tm_<id>=<token>
+  B->>A: GET /api/v1/messages/{mid} (cookie)
+  A->>D: owner = mailbox of mid
+  A->>D: load mailbox + credential hash
+  A->>A: constant-time compare, status and expiry check
+  A->>D: SELECT … WHERE id = mid AND address_id = owner
+  A-->>B: 200, or an identical 404 for any failure
+```
+
+- The public address and mailbox ID are separate from the 256-bit access
+  token. Only `HMAC-SHA256(key[version], id ‖ 0x00 ‖ token)` is stored, and
+  the key can be rotated.
+- The token is delivered only in a `__Host-tm_<id>` cookie (HttpOnly,
+  Secure, SameSite=Strict, Path=/, no Domain). It never appears in bodies,
+  URLs or logs.
+- Unknown IDs, wrong tokens and deleted mailboxes all return the same 404.
+  Only the token holder learns that a mailbox expired (410).
+- Every store query is additionally scoped by mailbox ID, so a bug in the
+  HTTP layer cannot expose another mailbox's data. Mutation tests confirmed
+  the test suite catches removal of each authorization check.
+- CSRF: SameSite=Strict, plus a required `X-Tempora-Request` header, plus
+  Origin and `Sec-Fetch-Site` checks on unsafe methods.
+- Abuse: per-client token buckets for creation, general API use and
+  authorization failures, keyed by an HMAC of the IPv4 address or IPv6 /64;
+  a per-browser active-mailbox cap; and an emergency generation switch.
 
 ## Preview isolation *(planned — Phase 7)*
 

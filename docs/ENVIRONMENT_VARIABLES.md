@@ -23,6 +23,38 @@ local development.
 | `TEMPORA_API_DATA_DIR` | `./data/api` (`/data` in Docker) | Data directory. |
 | `TEMPORA_API_DB_PATH` | `$TEMPORA_API_DATA_DIR/tempora.db` | Core SQLite database. |
 | `TEMPORA_API_DB_READ_CONNS` | `4` | Read-only connection pool size (1–64). |
+| `TEMPORA_MAILBOX_KEY_FILE` / `TEMPORA_MAILBOX_KEY` | — (required) | HMAC key for hashing mailbox access tokens (≥ 32 chars). Changing it invalidates existing mailboxes unless rotated (below). |
+| `TEMPORA_MAILBOX_KEY_VERSION` | `1` | Version recorded with new credentials. Increase when rotating the key. |
+| `TEMPORA_DOMAINS` | — | Comma-separated receiving domains created on startup if missing. Existing domains are never modified. |
+| `TEMPORA_DOMAIN_USER_SELECTION` | `true` | Allow visitors to choose a domain. |
+| `TEMPORA_MAILBOX_LIFETIME` | `2h` | Initial lifetime and extension step (5m–7d). |
+| `TEMPORA_MAILBOX_MAX_LIFETIME` | `24h` | Hard cap from creation, including extensions. |
+| `TEMPORA_MAILBOX_MAX_EXTENSIONS` | `3` | Extensions allowed per mailbox (0–100). |
+| `TEMPORA_MAILBOX_LOCAL_PART_LENGTH` | `12` | Random characters in the local part (10–32; 5 bits each). |
+| `TEMPORA_MAILBOX_MAX_PER_CLIENT` | `5` | Simultaneously active mailboxes per browser (1–20). |
+| `TEMPORA_MAILBOX_TOMBSTONE_RETENTION` | `720h` | How long ended mailbox records are kept so addresses are never reused. |
+| `TEMPORA_RETENTION_INTERVAL` | `1m` | Expiry/purge sweep interval. |
+| `TEMPORA_COOKIE_SECURE` | `true` | Use `__Host-` + `Secure` cookies. Set `false` only for plain-HTTP local testing. |
+| `TEMPORA_TRUSTED_PROXIES` | loopback + private ranges | CIDRs whose `X-Forwarded-For` is trusted (the reverse proxy). |
+| `TEMPORA_GENERATION_ENABLED` | `true` | Emergency switch: `false` stops new address creation. |
+| `TEMPORA_RATE_CREATE_PER_HOUR` / `TEMPORA_RATE_CREATE_BURST` | `10` / `5` | Address creation limit per client. |
+| `TEMPORA_RATE_API_PER_MINUTE` | `300` | General API limit per client. |
+| `TEMPORA_RATE_AUTH_FAILURES_PER_MINUTE` | `30` | Failed mailbox authorizations before a client is temporarily blocked. |
+
+**Client identity for rate limits:** the client is the IPv4 address or IPv6
+/64, reduced to an HMAC under a per-process random key. Raw IPs are never
+stored or logged.
+
+| `TEMPORA_MAILBOX_PREVIOUS_KEY_FILE` / `TEMPORA_MAILBOX_PREVIOUS_KEY` | — | Optional previous key, still accepted for verification during rotation. |
+| `TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION` | — | Version of the previous key (must be below the current version). |
+
+**Rotating the mailbox key without logging anyone out:**
+1. Move the current key to `TEMPORA_MAILBOX_PREVIOUS_KEY_FILE` and set
+   `TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION` to its version.
+2. Put a new key in `TEMPORA_MAILBOX_KEY_FILE` and increment
+   `TEMPORA_MAILBOX_KEY_VERSION`. Restart `api`.
+3. Once `TEMPORA_MAILBOX_MAX_LIFETIME` has passed, every credential using the
+   old key has expired. Remove the previous key and restart.
 
 ## tempora-mailer
 
