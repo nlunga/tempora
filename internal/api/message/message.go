@@ -129,6 +129,9 @@ var ErrBadCursor = errors.New("invalid cursor")
 type Store interface {
 	ListMessages(ctx context.Context, q ListQuery) (Page, error)
 	GetMessage(ctx context.Context, mailboxID, messageID string) (Message, error)
+	// HTMLBody returns the stored HTML body ("" if none), scoped to its
+	// mailbox. It must never be rendered on the application origin.
+	HTMLBody(ctx context.Context, mailboxID, messageID string) (string, error)
 	MarkRead(ctx context.Context, mailboxID, messageID string) error
 	// MessageMailbox returns the ID of the mailbox that owns messageID.
 	MessageMailbox(ctx context.Context, messageID string) (string, error)

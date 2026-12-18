@@ -8,6 +8,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/nlunga/tempora/internal/api/events"
+	"github.com/nlunga/tempora/internal/api/htmltext"
+	"github.com/nlunga/tempora/internal/contract"
+
 	"github.com/nlunga/tempora/internal/api/message"
 	"github.com/nlunga/tempora/internal/platform/httpx"
 	"github.com/nlunga/tempora/internal/platform/ids"
@@ -43,12 +47,15 @@ type attachmentJSON struct {
 
 type messageJSON struct {
 	summaryJSON
-	MailboxID   string           `json:"mailbox_id"`
-	ToAddress   string           `json:"to_address"`
-	SentAt      *string          `json:"sent_at"`
-	TextBody    string           `json:"text_body"`
-	HasHTML     bool             `json:"has_html"`
-	Attachments []attachmentJSON `json:"attachments"`
+	MailboxID string  `json:"mailbox_id"`
+	ToAddress string  `json:"to_address"`
+	SentAt    *string `json:"sent_at"`
+	TextBody  string  `json:"text_body"`
+	// TextFromHTML is true when the message had no plain-text part and
+	// text_body was converted from its HTML.
+	TextFromHTML bool             `json:"text_from_html"`
+	HasHTML      bool             `json:"has_html"`
+	Attachments  []attachmentJSON `json:"attachments"`
 	// OmittedAttachments counts attachments not stored (too large / too many).
 	OmittedAttachments int `json:"omitted_attachments"`
 }
@@ -122,6 +129,7 @@ func (a *api) clearInbox(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "clear inbox", err)
 		return
 	}
+	publish(a.events, events.Event{Kind: events.KindChanged, MailboxID: m.ID})
 	httpx.JSON(w, http.StatusOK, map[string]any{"data": map[string]int{"deleted": n}})
 }
 
@@ -155,6 +163,7 @@ func (a *api) bulkDelete(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "bulk delete", err)
 		return
 	}
+	publish(a.events, events.Event{Kind: events.KindChanged, MailboxID: m.ID})
 	httpx.JSON(w, http.StatusOK, map[string]any{"data": map[string]int{"deleted": n}})
 }
 
@@ -224,6 +233,7 @@ func (a *api) getMessage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		msg.IsRead = true
+		publish(a.events, events.Event{Kind: events.KindChanged, MailboxID: mailboxID})
 	}
 	view := messageJSON{
 		summaryJSON: summaryView(msg.Summary), MailboxID: mailboxID, ToAddress: msg.ToAddress,
@@ -233,6 +243,14 @@ func (a *api) getMessage(w http.ResponseWriter, r *http.Request) {
 	if msg.SentAt != nil {
 		s := ts(*msg.SentAt)
 		view.SentAt = &s
+	}
+	if strings.TrimSpace(msg.TextBody) == "" && msg.HasHTML {
+		body, err := a.messages.HTMLBody(r.Context(), mailboxID, messageID)
+		if err != nil {
+			a.internalError(w, r, "load html body", err)
+			return
+		}
+		view.TextBody, view.TextFromHTML = htmltext.ToText(body, contract.MaxTextBodyBytes), true
 	}
 	for _, at := range msg.Attachments {
 		view.Attachments = append(view.Attachments, attachmentJSON{
@@ -253,5 +271,6 @@ func (a *api) deleteMessage(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "delete message", err)
 		return
 	}
+	publish(a.events, events.Event{Kind: events.KindChanged, MailboxID: mailboxID})
 	w.WriteHeader(http.StatusNoContent)
 }

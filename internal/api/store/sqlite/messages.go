@@ -112,6 +112,17 @@ func (s *Store) ListMessages(ctx context.Context, q message.ListQuery) (message.
 	return page, err
 }
 
+// HTMLBody returns the HTML body of one message, scoped to its mailbox.
+func (s *Store) HTMLBody(ctx context.Context, mailboxID, messageID string) (string, error) {
+	var body sql.NullString
+	err := s.db.R.QueryRowContext(ctx,
+		`SELECT html_body FROM email_messages WHERE id = ? AND address_id = ?`, messageID, mailboxID).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", message.ErrNotFound
+	}
+	return body.String, err
+}
+
 // GetMessage returns one message, scoped to its mailbox.
 func (s *Store) GetMessage(ctx context.Context, mailboxID, messageID string) (message.Message, error) {
 	var m message.Message

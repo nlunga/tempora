@@ -41,6 +41,8 @@ tags:
     description: Listing and bulk management of a mailbox's messages.
   - name: Messages
     description: Individual messages.
+  - name: Live updates
+    description: Server-Sent Events for inbox changes.
 
 paths:
   /health:
@@ -366,7 +368,9 @@ paths:
       description: |
         Returns the plain-text body and attachment metadata. The HTML body is
         never returned here; `has_html` indicates that a sanitised preview is
-        available from the isolated preview origin.
+        available from the isolated preview origin. When a message has no
+        plain-text part, `text_body` is converted from its HTML and
+        `text_from_html` is true.
       security:
         - mailboxCookie: []
       responses:
@@ -430,6 +434,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /events:
+    get:
+      tags: [Live updates]
+      operationId: streamEvents
+      summary: Live inbox events (Server-Sent Events)
+      description: |
+        One stream covers every mailbox the browser holds a credential cookie
+        for. Events carry identifiers only; fetch the inbox to see what
+        changed. Event types:
+
+        - `ready`: `{"address_ids": [...]}`, sent first.
+        - `message`: `{"kind":"message","address_id":...,"message_id":...}`, a new message was stored.
+        - `changed`: `{"kind":"changed","address_id":...}`, messages were read or deleted, or the mailbox was deleted.
+
+        A comment line is sent every 25 seconds as a keep-alive. Streams end
+        after at most 10 minutes (or when a watched mailbox expires) and the
+        browser reconnects automatically (`retry: 5000`).
+      security:
+        - mailboxCookie: []
+      responses:
+        "200":
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "204": { description: The browser holds no active mailbox; do not reconnect. }
         "429": { $ref: "#/components/responses/RateLimited" }
 
 components:
@@ -505,7 +536,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/MessageSummary"
         - type: object
-          required: [mailbox_id, to_address, sent_at, text_body, has_html, attachments, omitted_attachments]
+          required: [mailbox_id, to_address, sent_at, text_body, text_from_html, has_html, attachments, omitted_attachments]
           properties:
             omitted_attachments:
               type: integer
@@ -518,6 +549,7 @@ components:
                 - $ref: "#/components/schemas/Timestamp"
                 - type: "null"
             text_body: { type: string }
+            text_from_html: { type: boolean }
             has_html: { type: boolean }
             attachments:
               type: array

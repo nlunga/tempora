@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/nlunga/tempora/internal/api/events"
+
 	"golang.org/x/sync/errgroup"
 
 	"github.com/nlunga/tempora/internal/api/attachments"
@@ -165,6 +167,9 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			MaxMailboxesPerClient: cfg.MaxMailboxesPerClient, MaxTrackedClients: 100_000,
 		},
 		GenerationEnabled: generation,
+		Events: events.New(events.Limits{
+			MaxSubscribers: 2000, MaxPerClient: 6, MailboxesPerSub: 20, SubscriberBacklog: 16,
+		}),
 	}
 	if !cfg.SecureCookies {
 		logger.Warn("TEMPORA_COOKIE_SECURE=false: mailbox cookies are not marked Secure; use only for local development")
@@ -181,6 +186,9 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	}, logger.With("worker", "retention"))
 
 	public := httpx.NewServer(cfg.PublicAddr, httpapi.Public(deps), logger.With("listener", "public"))
+	// Live streams never finish on their own; end them when shutdown starts
+	// so graceful shutdown does not wait out the grace period.
+	public.RegisterOnShutdown(deps.Events.Close)
 	internal := httpx.NewServer(cfg.InternalAddr, httpapi.Internal(deps), logger.With("listener", "internal"))
 
 	g, gctx := errgroup.WithContext(ctx)

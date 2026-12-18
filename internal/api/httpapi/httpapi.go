@@ -13,6 +13,7 @@ import (
 
 	"github.com/nlunga/tempora/internal/api/attachments"
 	"github.com/nlunga/tempora/internal/api/domain"
+	"github.com/nlunga/tempora/internal/api/events"
 	"github.com/nlunga/tempora/internal/api/ingest"
 	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/api/message"
@@ -45,11 +46,13 @@ type Deps struct {
 	InternalToken string
 	Checks        []ReadinessChecker
 
-	Mailboxes    *mailbox.Service
-	Domains      *domain.Service
-	Messages     message.Store
-	Attachments  *attachments.Store
-	Ingest       *ingest.Service
+	Mailboxes   *mailbox.Service
+	Domains     *domain.Service
+	Messages    message.Store
+	Attachments *attachments.Store
+	Ingest      *ingest.Service
+	// Events feeds live inbox streams (GET /api/v1/events). Optional.
+	Events       *events.Broker
 	ClientIP     *clientip.Resolver
 	SecureCookie bool
 	Limits       Limits
@@ -65,6 +68,7 @@ type api struct {
 	domains      *domain.Service
 	messages     message.Store
 	files        *attachments.Store
+	events       *events.Broker
 	clientIP     *clientip.Resolver
 	cookies      cookieJar
 	limits       Limits
@@ -83,7 +87,7 @@ func Public(d Deps) http.Handler {
 		d.Now = time.Now
 	}
 	a := &api{
-		logger: d.Logger, mailboxes: d.Mailboxes, domains: d.Domains, messages: d.Messages, files: d.Attachments,
+		logger: d.Logger, mailboxes: d.Mailboxes, domains: d.Domains, messages: d.Messages, files: d.Attachments, events: d.Events,
 		clientIP: d.ClientIP, cookies: cookieJar{secure: d.SecureCookie}, limits: d.Limits,
 		generation: d.GenerationEnabled, now: d.Now,
 		createLimit:  ratelimit.New(d.Limits.CreatePerHour, time.Hour, d.Limits.CreateBurst, d.Limits.MaxTrackedClients),
@@ -128,6 +132,7 @@ func (a *api) routes() []route {
 		{"GET /api/v1/messages/{id}", a.getMessage},
 		{"DELETE /api/v1/messages/{id}", a.deleteMessage},
 		{"GET /api/v1/attachments/{id}", a.getAttachment},
+		{"GET /api/v1/events", a.streamEvents},
 	}
 }
 
@@ -139,7 +144,7 @@ func Internal(d Deps) http.Handler {
 			Status: "ok", Service: "tempora-api", ContractVersion: contract.Version,
 		})
 	})
-	in := &internalAPI{logger: d.Logger, domains: d.Domains, ingest: d.Ingest}
+	in := &internalAPI{logger: d.Logger, domains: d.Domains, ingest: d.Ingest, events: d.Events}
 	mux.HandleFunc("GET "+contract.PathDomainPrefix+"{name}", in.domain)
 	mux.HandleFunc("GET "+contract.PathRecipientPrefix+"{address}", in.recipient)
 	mux.HandleFunc("POST "+contract.PathMessages, in.messages)

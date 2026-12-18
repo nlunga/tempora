@@ -155,6 +155,9 @@ func (s *Service) Begin(ctx context.Context, in contract.IngestMessage) (*Delive
 	return d, nil, nil
 }
 
+// MailboxID is the recipient mailbox the delivery is for.
+func (d *Delivery) MailboxID() string { return d.msg.MailboxID }
+
 // Expected is the number of attachment parts the delivery still needs.
 func (d *Delivery) Expected() int { return len(d.declared) - len(d.msg.Attachments) }
 
