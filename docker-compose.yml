@@ -104,10 +104,19 @@ services:
       TEMPORA_APP_ORIGIN: ${TEMPORA_APP_ORIGIN:-}
       TEMPORA_RATE_CREATE_PER_HOUR: ${TEMPORA_RATE_CREATE_PER_HOUR:-10}
       TEMPORA_RATE_CREATE_BURST: ${TEMPORA_RATE_CREATE_BURST:-5}
+      TEMPORA_ADMIN_KEY_FILE: /run/secrets/admin_key
+      TEMPORA_ADMIN_ALLOWED_NETWORKS: ${TEMPORA_ADMIN_ALLOWED_NETWORKS:-}
+      TEMPORA_MAILER_STATUS_URL: http://mailer:8082/internal/v1/status
+      TEMPORA_ALERT_WEBHOOK_URL: ${TEMPORA_ALERT_WEBHOOK_URL:-}
+      TEMPORA_BACKUP_DIR: /backups
+      TEMPORA_BACKUP_INTERVAL: ${TEMPORA_BACKUP_INTERVAL:-24h}
+      TEMPORA_BACKUP_KEEP: ${TEMPORA_BACKUP_KEEP:-7}
       GOMEMLIMIT: ${TEMPORA_API_GOMEMLIMIT:-200MiB}
-    secrets: [internal_token, mailbox_key]
+    secrets: [internal_token, mailbox_key, admin_key]
     volumes:
       - api_data:/data
+      # Database backups. Same host: copy them elsewhere (docs/ADMIN_MANUAL.md).
+      - api_backups:/backups
     # egress: outbound DNS for domain health checks (no inbound ports).
     networks: [app, core, egress]
     stop_grace_period: 20s
@@ -134,6 +143,7 @@ services:
       TEMPORA_MAX_ATTACHMENT_BYTES: ${TEMPORA_MAX_ATTACHMENT_BYTES:-10485760}
       TEMPORA_MAX_ATTACHMENTS: ${TEMPORA_MAX_ATTACHMENTS:-20}
       TEMPORA_MAILER_WORKERS: ${TEMPORA_MAILER_WORKERS:-2}
+      TEMPORA_MAILER_SMTP_PROBE_ADDR: postfix:25
       GOMEMLIMIT: ${TEMPORA_MAILER_GOMEMLIMIT:-150MiB}
     secrets: [internal_token]
     volumes:
@@ -186,6 +196,7 @@ networks:
 
 volumes:
   api_data:
+  api_backups:
   mailer_data:
   caddy_data:
   caddy_config:
@@ -196,3 +207,5 @@ secrets:
     file: ${TEMPORA_SECRETS_DIR:-./secrets}/internal_token
   mailbox_key:
     file: ${TEMPORA_SECRETS_DIR:-./secrets}/mailbox_key
+  admin_key:
+    file: ${TEMPORA_SECRETS_DIR:-./secrets}/admin_key

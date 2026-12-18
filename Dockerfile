@@ -24,12 +24,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags="-s -w -X github.com/nlunga/tempora/internal/api.Version=${VERSION} -X github.com/nlunga/tempora/internal/mailer.Version=${VERSION}" \
       -o /out/bin/ ./cmd/... \
- && mkdir -p /out/data
+ && mkdir -p /out/data /out/backups
 
 # ---------- Core backend ----------
 FROM gcr.io/distroless/static-debian12:nonroot AS api
 COPY --from=go-build /out/bin/tempora-api /usr/local/bin/tempora-api
 COPY --from=go-build --chown=65532:65532 /out/data /data
+COPY --from=go-build --chown=65532:65532 /out/backups /backups
 ENV TEMPORA_API_DATA_DIR=/data
 USER 65532:65532
 EXPOSE 8080 8081

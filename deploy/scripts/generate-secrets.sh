@@ -24,3 +24,4 @@ gen() {
 
 gen internal_token
 gen mailbox_key
+gen admin_key
