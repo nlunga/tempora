@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+
+	"github.com/nlunga/tempora/internal/mailer/stats"
 )
 
 // Postfix socketmap protocol (http://www.postfix.org/socketmap_table.5.html):
@@ -54,6 +56,7 @@ func writeNetstring(w *bufio.Writer, s string) error {
 type SocketmapHandler struct {
 	Resolver *Resolver
 	Logger   *slog.Logger
+	Stats    *stats.Stats // optional
 }
 
 // Lookup answers one request, returning the reply payload.
@@ -67,10 +70,12 @@ func (h *SocketmapHandler) Lookup(ctx context.Context, request string) string {
 	case MapDomains:
 		d, found, err := h.Resolver.Domain(ctx, key)
 		if err != nil {
+			h.Stats.Recipient(stats.LookupError)
 			h.Logger.Warn("domain lookup failed", "error", err)
 			return "TEMP domain lookup unavailable"
 		}
 		if !found {
+			h.Stats.Recipient(stats.DomainUnknown)
 			return "NOTFOUND "
 		}
 		return "OK " + d.Name
@@ -81,12 +86,15 @@ func (h *SocketmapHandler) Lookup(ctx context.Context, request string) string {
 		}
 		_, found, err := h.Resolver.Recipient(ctx, key)
 		if err != nil {
+			h.Stats.Recipient(stats.LookupError)
 			h.Logger.Warn("recipient lookup failed", "error", err)
 			return "TEMP recipient lookup unavailable"
 		}
 		if !found {
+			h.Stats.Recipient(stats.RecipientUnknown)
 			return "NOTFOUND "
 		}
+		h.Stats.Recipient(stats.RecipientAccepted)
 		return "OK ok"
 	}
 	return "PERM unknown map " + name

@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+
+	"github.com/nlunga/tempora/internal/mailer/stats"
 )
 
 // Postfix policy delegation protocol
@@ -40,6 +42,7 @@ type PolicyHandler struct {
 	// GlobalLimit is Postfix's message_size_limit; per-domain limits at or
 	// above it need no enforcement here.
 	GlobalLimit int64
+	Stats       *stats.Stats // optional
 }
 
 type policyState struct {
@@ -102,6 +105,7 @@ func (h *PolicyHandler) decide(ctx context.Context, st *policyState, a map[strin
 			return "DUNNO"
 		}
 		if size > resp.MaxMessageBytes {
+			h.Stats.SizeRejected()
 			return fmt.Sprintf("552 5.3.4 Message too large for %s (limit %d bytes)", d, resp.MaxMessageBytes)
 		}
 		if st.limit == 0 || resp.MaxMessageBytes < st.limit {
@@ -109,6 +113,7 @@ func (h *PolicyHandler) decide(ctx context.Context, st *policyState, a map[strin
 		}
 	case "END-OF-MESSAGE":
 		if st.limit > 0 && size > st.limit {
+			h.Stats.SizeRejected()
 			return fmt.Sprintf("552 5.3.4 Message too large for %s (limit %d bytes)", st.domain, st.limit)
 		}
 	}

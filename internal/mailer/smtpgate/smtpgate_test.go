@@ -14,6 +14,8 @@ import (
 
 	"github.com/nlunga/tempora/internal/contract"
 	"github.com/nlunga/tempora/internal/mailer/apiclient"
+	"github.com/nlunga/tempora/internal/mailer/stats"
+	"github.com/nlunga/tempora/internal/platform/metrics"
 )
 
 type fakeAPI struct {
@@ -220,5 +222,35 @@ func TestServersOverTCP(t *testing.T) {
 	line, _ := bufio.NewReader(pc).ReadString('\n')
 	if !strings.HasPrefix(line, "action=552 5.3.4") {
 		t.Fatalf("policy reply = %q", line)
+	}
+}
+
+func TestGateCountsOutcomes(t *testing.T) {
+	api := newAPI()
+	st := stats.New(metrics.New())
+	res := NewResolver(api, time.Minute, time.Second)
+	sm := &SocketmapHandler{Resolver: res, Logger: discard(), Stats: st}
+	ctx := context.Background()
+	sm.Lookup(ctx, "recipients box@alpha.test")
+	sm.Lookup(ctx, "recipients nobody@alpha.test")
+	sm.Lookup(ctx, "domains other.test")
+	sm.Lookup(ctx, "recipients @alpha.test") // catch-all probe: not a recipient check
+	api.down = true
+	sm.Lookup(ctx, "recipients new@alpha.test")
+	api.down = false
+
+	pol := &PolicyHandler{Resolver: res, Logger: discard(), GlobalLimit: 1 << 20, Stats: st}
+	pol.decide(ctx, &policyState{}, map[string]string{"instance": "1", "protocol_state": "RCPT", "recipient": "a@small.test", "size": "5000"})
+
+	snap := st.Snapshot()
+	for result, want := range map[string]uint64{
+		stats.RecipientAccepted: 1, stats.RecipientUnknown: 1, stats.DomainUnknown: 1, stats.LookupError: 1,
+	} {
+		if got := snap.Recipients[result].Total; got != want {
+			t.Errorf("%s = %d, want %d", result, got, want)
+		}
+	}
+	if snap.SizeRejections.Total != 1 {
+		t.Errorf("size rejections = %d", snap.SizeRejections.Total)
 	}
 }

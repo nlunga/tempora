@@ -26,6 +26,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nlunga/tempora/internal/mailer/stats"
+
 	"github.com/emersion/go-smtp"
 
 	"github.com/nlunga/tempora/internal/mailer/queue"
@@ -80,6 +82,7 @@ type Backend struct {
 	Intake        *Intake
 	MaxRecipients int
 	Logger        *slog.Logger
+	Stats         *stats.Stats // optional
 }
 
 // NewSession implements smtp.Backend.
@@ -125,15 +128,19 @@ func (s *session) accept(r io.Reader) error {
 	err := s.b.Intake.Accept(context.Background(), r, s.rcpts)
 	switch {
 	case err == nil:
+		s.b.Stats.LMTP(stats.LMTPAccepted)
 		return nil
 	case errors.Is(err, spool.ErrTooLarge):
+		s.b.Stats.LMTP(stats.LMTPTooLarge)
 		_, _ = io.Copy(io.Discard, r)
 		return &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too large"}
 	case errors.Is(err, ErrBusy):
+		s.b.Stats.LMTP(stats.LMTPQueueFull)
 		_, _ = io.Copy(io.Discard, r)
 		s.b.Logger.Warn("deferring mail: processing queue is full")
 		return &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 3, 1}, Message: "Queue full, try again later"}
 	default:
+		s.b.Stats.LMTP(stats.LMTPError)
 		_, _ = io.Copy(io.Discard, r)
 		s.b.Logger.Error("could not queue message", "error", err)
 		return &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Temporary failure, try again later"}

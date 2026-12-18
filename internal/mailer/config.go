@@ -14,10 +14,13 @@ import (
 // Config is the complete runtime configuration of tempora-mailer.
 // See docs/ENVIRONMENT_VARIABLES.md for descriptions and defaults.
 type Config struct {
-	HTTPAddr       string
-	LMTPAddr       string
-	SocketmapAddr  string
-	PolicyAddr     string
+	HTTPAddr      string
+	LMTPAddr      string
+	SocketmapAddr string
+	PolicyAddr    string
+	// SMTPProbeAddr is Postfix's SMTP listener, probed for availability
+	// (empty disables the probe).
+	SMTPProbeAddr  string
 	DataDir        string
 	DBPath         string
 	SpoolDir       string
@@ -48,6 +51,7 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		LMTPAddr:       l.String("TEMPORA_MAILER_LMTP_ADDR", ":10024"),
 		SocketmapAddr:  l.String("TEMPORA_MAILER_SOCKETMAP_ADDR", ":10025"),
 		PolicyAddr:     l.String("TEMPORA_MAILER_POLICY_ADDR", ":10026"),
+		SMTPProbeAddr:  l.String("TEMPORA_MAILER_SMTP_PROBE_ADDR", ""),
 		DataDir:        l.String("TEMPORA_MAILER_DATA_DIR", "./data/mailer"),
 		APIInternalURL: l.String("TEMPORA_API_INTERNAL_URL", "http://127.0.0.1:8081"),
 		InternalToken:  l.Secret("TEMPORA_INTERNAL_TOKEN", 32),
