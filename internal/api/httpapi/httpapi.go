@@ -8,10 +8,16 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
+	"github.com/nlunga/tempora/internal/api/domain"
+	"github.com/nlunga/tempora/internal/api/mailbox"
+	"github.com/nlunga/tempora/internal/api/message"
 	"github.com/nlunga/tempora/internal/contract"
+	"github.com/nlunga/tempora/internal/platform/clientip"
 	"github.com/nlunga/tempora/internal/platform/httpx"
+	"github.com/nlunga/tempora/internal/platform/ratelimit"
 	"github.com/nlunga/tempora/internal/platform/svcauth"
 )
 
@@ -21,24 +27,102 @@ type ReadinessChecker interface {
 	Check(ctx context.Context) error
 }
 
+// Limits are the abuse-prevention settings for the public API.
+type Limits struct {
+	CreatePerHour         int // address creations per client per hour
+	CreateBurst           int
+	APIPerMinute          int // general API requests per client per minute
+	AuthFailuresPerMinute int // failed mailbox authorizations before blocking
+	MaxMailboxesPerClient int // simultaneous active addresses per browser
+	MaxTrackedClients     int // memory bound for each limiter
+}
+
 // Deps are the collaborators the HTTP layer needs.
 type Deps struct {
 	Logger        *slog.Logger
 	InternalToken string
 	Checks        []ReadinessChecker
+
+	Mailboxes    *mailbox.Service
+	Domains      *domain.Service
+	Messages     message.Store
+	ClientIP     *clientip.Resolver
+	SecureCookie bool
+	Limits       Limits
+	// GenerationEnabled is the service-wide emergency switch for new
+	// addresses (toggled by administrators in Phase 8).
+	GenerationEnabled *atomic.Bool
+	Now               func() time.Time
 }
+
+type api struct {
+	logger       *slog.Logger
+	mailboxes    *mailbox.Service
+	domains      *domain.Service
+	messages     message.Store
+	clientIP     *clientip.Resolver
+	cookies      cookieJar
+	limits       Limits
+	generation   *atomic.Bool
+	now          func() time.Time
+	createLimit  *ratelimit.Limiter
+	apiLimit     *ratelimit.Limiter
+	authFailures *ratelimit.Limiter
+}
+
+func (a *api) generationEnabled() bool { return a.generation == nil || a.generation.Load() }
 
 // Public returns the handler for the public API.
 func Public(d Deps) http.Handler {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	a := &api{
+		logger: d.Logger, mailboxes: d.Mailboxes, domains: d.Domains, messages: d.Messages,
+		clientIP: d.ClientIP, cookies: cookieJar{secure: d.SecureCookie}, limits: d.Limits,
+		generation: d.GenerationEnabled, now: d.Now,
+		createLimit:  ratelimit.New(d.Limits.CreatePerHour, time.Hour, d.Limits.CreateBurst, d.Limits.MaxTrackedClients),
+		apiLimit:     ratelimit.New(d.Limits.APIPerMinute, time.Minute, d.Limits.APIPerMinute, d.Limits.MaxTrackedClients),
+		authFailures: ratelimit.New(d.Limits.AuthFailuresPerMinute, time.Minute, d.Limits.AuthFailuresPerMinute, d.Limits.MaxTrackedClients),
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "ok"}})
 	})
 	mux.HandleFunc("GET /api/v1/ready", readyHandler(d))
+
+	for _, rt := range a.routes() {
+		mux.Handle(rt.pattern, a.limit(a.apiLimit, rt.handler))
+	}
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", "The requested endpoint does not exist.")
 	})
-	return httpx.Observe(d.Logger, httpx.SecurityHeaders(mux))
+	return httpx.Observe(d.Logger, httpx.SecurityHeaders(csrf(mux)))
+}
+
+type route struct {
+	pattern string
+	handler http.HandlerFunc
+}
+
+// routes lists every mailbox-facing endpoint. Each must be documented in
+// api/openapi.yaml (enforced by TestRoutesAreDocumented).
+func (a *api) routes() []route {
+	return []route{
+		{"GET /api/v1/domains", a.listDomains},
+		{"POST /api/v1/addresses", a.limit(a.createLimit, a.createAddress)},
+		{"GET /api/v1/addresses", a.listAddresses},
+		{"GET /api/v1/addresses/{id}", a.getAddress},
+		{"POST /api/v1/addresses/{id}/refresh", a.refreshAddress},
+		{"DELETE /api/v1/addresses/{id}", a.deleteAddress},
+		{"GET /api/v1/inbox/{id}", a.listInbox},
+		{"DELETE /api/v1/inbox/{id}", a.clearInbox},
+		{"POST /api/v1/inbox/{id}/delete", a.bulkDelete},
+		{"GET /api/v1/messages/{id}", a.getMessage},
+		{"DELETE /api/v1/messages/{id}", a.deleteMessage},
+	}
 }
 
 // Internal returns the handler for the internal service API.

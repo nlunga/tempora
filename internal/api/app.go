@@ -5,11 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/nlunga/tempora/internal/api/domain"
 	"github.com/nlunga/tempora/internal/api/httpapi"
-	"github.com/nlunga/tempora/internal/api/store"
+	"github.com/nlunga/tempora/internal/api/mailbox"
+	"github.com/nlunga/tempora/internal/api/retention"
+	"github.com/nlunga/tempora/internal/api/store/sqlite"
+	"github.com/nlunga/tempora/internal/platform/clientip"
 	"github.com/nlunga/tempora/internal/platform/httpx"
 	"github.com/nlunga/tempora/internal/platform/sqlitedb"
 )
@@ -23,7 +28,7 @@ func OpenDatabase(ctx context.Context, cfg Config, logger *slog.Logger) (*sqlite
 	if err != nil {
 		return nil, err
 	}
-	st, err := db.Migrate(ctx, store.Migrations())
+	st, err := db.Migrate(ctx, sqlite.Migrations())
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -41,7 +46,7 @@ type migrationCheck struct{ db *sqlitedb.DB }
 
 func (migrationCheck) Name() string { return "migrations" }
 func (c migrationCheck) Check(ctx context.Context) error {
-	st, err := c.db.Status(ctx, store.Migrations())
+	st, err := c.db.Status(ctx, sqlite.Migrations())
 	if err != nil {
 		return err
 	}
@@ -51,8 +56,8 @@ func (c migrationCheck) Check(ctx context.Context) error {
 	return nil
 }
 
-// Run starts the public and internal listeners and blocks until ctx is
-// cancelled or a listener fails.
+// Run starts the public and internal listeners and background workers, and
+// blocks until ctx is cancelled or a component fails.
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	db, err := OpenDatabase(ctx, cfg, logger)
 	if err != nil {
@@ -63,18 +68,69 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			logger.Error("closing database", "error", err)
 		}
 	}()
+	store := sqlite.New(db)
+
+	domains := domain.NewService(store, cfg.DomainUserSelection)
+	created, err := domains.Bootstrap(ctx, cfg.Domains)
+	if err != nil {
+		return fmt.Errorf("bootstrap domains: %w", err)
+	}
+	if len(created) > 0 {
+		logger.Info("receiving domains added from configuration", "domains", created)
+	}
+
+	keys, err := mailbox.NewKeyring(cfg.MailboxKeyVersion, []byte(cfg.MailboxKey))
+	if err != nil {
+		return err
+	}
+	if cfg.PreviousMailboxKey != "" {
+		if err := keys.AddPrevious(cfg.PreviousKeyVersion, []byte(cfg.PreviousMailboxKey)); err != nil {
+			return err
+		}
+		logger.Info("mailbox key rotation active", "current_version", cfg.MailboxKeyVersion, "previous_version", cfg.PreviousKeyVersion)
+	}
+	mailboxes := mailbox.NewService(store, domains, keys, mailbox.Config{
+		Lifetime: cfg.MailboxLifetime, MaxLifetime: cfg.MailboxMaxLifetime,
+		MaxExtensions: cfg.MailboxMaxExtension, LocalPartLength: cfg.LocalPartLength,
+	})
+	resolver, err := clientip.New(cfg.TrustedProxies)
+	if err != nil {
+		return err
+	}
+	generation := &atomic.Bool{}
+	generation.Store(cfg.GenerationEnabled)
 
 	deps := httpapi.Deps{
 		Logger:        logger,
 		InternalToken: cfg.InternalToken,
 		Checks:        []httpapi.ReadinessChecker{dbCheck{db}, migrationCheck{db}},
+		Mailboxes:     mailboxes,
+		Domains:       domains,
+		Messages:      store,
+		ClientIP:      resolver,
+		SecureCookie:  cfg.SecureCookies,
+		Limits: httpapi.Limits{
+			CreatePerHour: cfg.CreatePerHour, CreateBurst: cfg.CreateBurst,
+			APIPerMinute: cfg.APIPerMinute, AuthFailuresPerMinute: cfg.AuthFailuresPerMinute,
+			MaxMailboxesPerClient: cfg.MaxMailboxesPerClient, MaxTrackedClients: 100_000,
+		},
+		GenerationEnabled: generation,
 	}
+	if !cfg.SecureCookies {
+		logger.Warn("TEMPORA_COOKIE_SECURE=false: mailbox cookies are not marked Secure; use only for local development")
+	}
+
+	worker := retention.NewWorker(store, retention.Config{
+		Interval: cfg.RetentionInterval, TombstoneRetention: cfg.TombstoneRetention,
+	}, logger.With("worker", "retention"))
+
 	public := httpx.NewServer(cfg.PublicAddr, httpapi.Public(deps), logger.With("listener", "public"))
 	internal := httpx.NewServer(cfg.InternalAddr, httpapi.Internal(deps), logger.With("listener", "internal"))
 
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return httpx.Serve(gctx, public, cfg.ShutdownGrace, logger) })
 	g.Go(func() error { return httpx.Serve(gctx, internal, cfg.ShutdownGrace, logger) })
+	g.Go(func() error { worker.Run(gctx); return nil })
 	if err := g.Wait(); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
