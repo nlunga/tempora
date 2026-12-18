@@ -6,6 +6,7 @@ import { ApiError, api, type Attachment, type Message } from '../lib/api'
 import { formatBytes, formatDateTime, senderLabel } from '../lib/format'
 import { linkify } from '../lib/linkify'
 import { errorMessage } from '../state/mailboxes'
+import { HtmlPreview } from './HtmlPreview'
 import { Avatar, Spinner } from './ui'
 import { useConfirm, useToast } from './feedback'
 
@@ -78,6 +79,7 @@ export function MessageViewer({ messageId, onBack, onOpened, onDeleted }: Props)
   })
   const [attempt, setAttempt] = useState(0)
   const [deleting, setDeleting] = useState(false)
+  const [view, setView] = useState<'text' | 'html'>('text')
   const toast = useToast()
   const confirm = useConfirm()
 
@@ -192,14 +194,36 @@ export function MessageViewer({ messageId, onBack, onOpened, onDeleted }: Props)
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">
-        <p className="mb-5 flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2.5 text-xs leading-5 text-fg-muted">
-          <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" aria-hidden />
-          {m.text_from_html
-            ? 'This email was written in HTML and is shown as plain text, so no images, styling or tracking pixels are loaded.'
-            : 'Shown as plain text. Images, styling and tracking pixels are not loaded.'}
-        </p>
-        {m.text_body.trim() ? <Body text={m.text_body} /> : <p className="text-sm text-fg-subtle italic">This message has no text content.</p>}
+      <div className="flex flex-1 flex-col overflow-y-auto px-5 py-6 sm:px-7">
+        {m.has_html && (
+          <div role="radiogroup" aria-label="Message format" className="mb-4 inline-flex self-start rounded-xl border border-line bg-surface-2/70 p-0.5 text-xs font-medium">
+            {(['text', 'html'] as const).map((v) => (
+              <button
+                key={v}
+                role="radio"
+                aria-checked={view === v}
+                onClick={() => setView(v)}
+                className={`rounded-[0.6rem] px-3 py-1 transition ${view === v ? 'bg-surface text-fg shadow-xs' : 'text-fg-muted hover:text-fg'}`}
+              >
+                {v === 'text' ? 'Plain text' : 'HTML'}
+              </button>
+            ))}
+          </div>
+        )}
+        {view === 'html' && m.has_html ? (
+          <HtmlPreview messageId={m.id} subject={m.subject} />
+        ) : (
+          <>
+            <p className="mb-5 flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2.5 text-xs leading-5 text-fg-muted">
+              <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" aria-hidden />
+              {m.text_from_html
+                ? 'This email was written in HTML and is shown as plain text, so no images, styling or tracking pixels are loaded.'
+                : 'Shown as plain text. Images, styling and tracking pixels are not loaded.'}
+              {m.has_html && ' Switch to HTML for the original layout in an isolated frame.'}
+            </p>
+            {m.text_body.trim() ? <Body text={m.text_body} /> : <p className="text-sm text-fg-subtle italic">This message has no text content.</p>}
+          </>
+        )}
 
         {(files.length > 0 || m.omitted_attachments > 0) && (
           <section className="mt-8 border-t border-line pt-6" aria-label="Attachments">

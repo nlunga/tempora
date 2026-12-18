@@ -108,6 +108,14 @@ export function Privacy() {
         is held only in memory, changes whenever the server restarts, and is never written to disk.
       </p>
 
+      <h2>Viewing HTML email</h2>
+      <p>
+        Messages open as plain text. If you switch to the HTML view, the message is cleaned of scripts and other active
+        content and shown from a separate preview site that has no access to your cookies. Remote images stay blocked
+        unless you choose to load them; if you do, the servers hosting those images (usually the sender’s) receive your
+        IP address and the time you opened the message.
+      </p>
+
       <h2>Limits of privacy</h2>
       <p>
         Tempora reduces what is stored and deletes it quickly, but it cannot make you anonymous. Your internet provider can

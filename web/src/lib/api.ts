@@ -130,6 +130,14 @@ export interface Message extends MessageSummary {
 
 export type SortOrder = 'newest' | 'oldest'
 
+/** A single-use link to the sanitized HTML on the isolated preview origin. */
+export interface Preview {
+  url: string
+  expires_at: string
+  sandbox: string
+  remote_images: boolean
+}
+
 // ---- endpoints ------------------------------------------------------------
 
 const json = (v: unknown) => JSON.stringify(v)
@@ -157,5 +165,7 @@ export const api = {
 
   message: (id: string, signal?: AbortSignal) => apiRequest<Message>(`/messages/${id}`, { signal }),
   deleteMessage: (id: string) => apiRequest<void>(`/messages/${id}`, { method: 'DELETE' }),
+  createPreview: (id: string, remoteImages: boolean, signal?: AbortSignal) =>
+    apiRequest<Preview>(`/messages/${id}/preview`, { method: 'POST', body: json({ remote_images: remoteImages }), signal }),
   attachmentUrl: (id: string) => `/api/v1/attachments/${id}`,
 }
