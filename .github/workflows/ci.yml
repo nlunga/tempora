@@ -97,9 +97,6 @@ jobs:
               aquasec/trivy:0.67.2 image --severity CRITICAL,HIGH --ignore-unfixed --exit-code 0 "tempora/$img:ci"
           done
       - name: Scan configuration (Trivy)
-        uses: aquasecurity/trivy-action@0.33.1
-        with:
-          scan-type: config
-          scan-ref: .
-          severity: CRITICAL,HIGH
-          exit-code: "0"
+        run: |
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.67.2 \
+            config --severity CRITICAL,HIGH --exit-code 0 /src
