@@ -5,6 +5,7 @@ package api
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -56,6 +57,11 @@ type Config struct {
 	ExpectedMX          []string
 	PublicIPs           []netip.Addr
 
+	// Isolated HTML preview origin (empty PreviewOrigin disables previews)
+	PreviewAddr   string
+	PreviewOrigin string
+	AppOrigin     string
+
 	// HTTP / abuse prevention
 	SecureCookies         bool
 	TrustedProxies        string
@@ -95,6 +101,10 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		HealthChecks:        l.Bool("TEMPORA_DOMAIN_HEALTH_CHECKS", true),
 		HealthInterval:      l.Duration("TEMPORA_DOMAIN_HEALTH_INTERVAL", 15*time.Minute, time.Minute, 24*time.Hour),
 		HealthHistory:       l.Duration("TEMPORA_DOMAIN_HEALTH_HISTORY", 90*24*time.Hour, 24*time.Hour, 3650*24*time.Hour),
+
+		PreviewAddr:   l.String("TEMPORA_API_PREVIEW_ADDR", ":8082"),
+		PreviewOrigin: strings.TrimSuffix(strings.TrimSpace(l.String("TEMPORA_PREVIEW_ORIGIN", "")), "/"),
+		AppOrigin:     strings.TrimSuffix(strings.TrimSpace(l.String("TEMPORA_APP_ORIGIN", "")), "/"),
 
 		SecureCookies:         l.Bool("TEMPORA_COOKIE_SECURE", true),
 		TrustedProxies:        l.String("TEMPORA_TRUSTED_PROXIES", clientip.DefaultTrusted),
@@ -153,6 +163,7 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		errs = append(errs, fmt.Errorf("TEMPORA_MAILBOX_MAX_LIFETIME (%s) must be >= TEMPORA_MAILBOX_LIFETIME (%s)",
 			c.MailboxMaxLifetime, c.MailboxLifetime))
 	}
+	errs = append(errs, validatePreviewOrigins(c.PreviewOrigin, c.AppOrigin)...)
 	if _, err := clientip.New(c.TrustedProxies); err != nil {
 		errs = append(errs, fmt.Errorf("TEMPORA_TRUSTED_PROXIES: %w", err))
 	}
@@ -160,6 +171,40 @@ func LoadConfig(l *config.Loader) (Config, error) {
 		errs = append([]error{err}, errs...)
 	}
 	return c, joinErrs(errs)
+}
+
+// validatePreviewOrigins checks the preview and application origins. The
+// preview origin must be a different host from the application: cookies
+// are scoped by host (not port), so a shared host would expose mailbox
+// cookies to email content.
+func validatePreviewOrigins(previewOrigin, appOrigin string) []error {
+	if previewOrigin == "" {
+		return nil
+	}
+	p, err := parseOrigin(previewOrigin)
+	if err != nil {
+		return []error{fmt.Errorf("TEMPORA_PREVIEW_ORIGIN: %w", err)}
+	}
+	if appOrigin == "" {
+		return []error{fmt.Errorf("TEMPORA_APP_ORIGIN is required when TEMPORA_PREVIEW_ORIGIN is set")}
+	}
+	a, err := parseOrigin(appOrigin)
+	if err != nil {
+		return []error{fmt.Errorf("TEMPORA_APP_ORIGIN: %w", err)}
+	}
+	if strings.EqualFold(p.Hostname(), a.Hostname()) {
+		return []error{fmt.Errorf("TEMPORA_PREVIEW_ORIGIN must use a different host from TEMPORA_APP_ORIGIN (cookies are shared across ports)")}
+	}
+	return nil
+}
+
+func parseOrigin(v string) (*url.URL, error) {
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("%q is not an origin like https://preview.example", v)
+	}
+	return u, nil
 }
 
 // splitList splits a comma-separated value, dropping empty items.

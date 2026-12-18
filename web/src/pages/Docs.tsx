@@ -17,7 +17,8 @@ export function Docs() {
       <h3>Good to know</h3>
       <ul>
         <li>Your access to an inbox lives in this browser. Another browser or device cannot open it.</li>
-        <li>Messages are shown as plain text, so remote images and tracking pixels never load.</li>
+        <li>Messages open as plain text. Choose HTML to see the original layout, rendered on a separate site in a frame with scripts disabled.</li>
+        <li>Remote images (and the tracking pixels hidden among them) are blocked until you click “Load remote images”. Loading them lets the sender see your IP address and when you opened the email.</li>
         <li>Live updates pause when the tab is in the background and resume, with anything you missed, when you return.</li>
         <li>Tempora only receives mail. It cannot send or reply.</li>
       </ul>
@@ -61,6 +62,7 @@ curl -s -b jar -H "$H" -X DELETE $B/addresses/<addressId>`}</code>
           <tr><td><code>POST /inbox/{'{id}'}/delete</code></td><td>Delete selected messages</td></tr>
           <tr><td><code>GET /messages/{'{id}'}</code></td><td>One message (marks it read)</td></tr>
           <tr><td><code>DELETE /messages/{'{id}'}</code></td><td>Delete one message</td></tr>
+          <tr><td><code>POST /messages/{'{id}'}/preview</code></td><td>Single-use link to the sanitised HTML (<code>{'{"remote_images": false}'}</code>)</td></tr>
           <tr><td><code>GET /attachments/{'{id}'}</code></td><td>Download an attachment</td></tr>
           <tr><td><code>GET /events</code></td><td>Live updates (Server-Sent Events)</td></tr>
         </tbody>

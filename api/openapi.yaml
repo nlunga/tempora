@@ -368,7 +368,7 @@ paths:
       description: |
         Returns the plain-text body and attachment metadata. The HTML body is
         never returned here; `has_html` indicates that a sanitised preview is
-        available from the isolated preview origin. When a message has no
+        available through `POST /messages/{id}/preview`. When a message has no
         plain-text part, `text_body` is converted from its HTML and
         `text_from_html` is true.
       security:
@@ -399,6 +399,65 @@ paths:
         "404": { $ref: "#/components/responses/MessageNotFound" }
         "410": { $ref: "#/components/responses/MailboxExpired" }
         "429": { $ref: "#/components/responses/RateLimited" }
+
+  /messages/{id}/preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    post:
+      tags: [Messages]
+      operationId: createPreview
+      summary: Get a single-use link to the sanitised HTML preview
+      description: |
+        Issues a ticket for viewing this message's sanitised HTML on the
+        isolated preview origin, which never receives application cookies.
+        The returned URL opens the document **once** and expires within 60
+        seconds (or at mailbox expiry, if sooner); request a new one for each
+        view. The ticket grants access to this one message only and is not a
+        mailbox credential.
+
+        Embed the URL in an iframe whose `sandbox` attribute is exactly the
+        returned `sandbox` value (no scripts, no same-origin access). Remote
+        images are removed unless `remote_images` is true; loading them lets
+        the sender see the reader's IP address and when the message was opened.
+      security:
+        - mailboxCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                remote_images: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Preview ticket issued.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Preview" }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/MessageNotFound" }
+        "409":
+          description: The message has no HTML version (`no_html`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: HTML previews are not enabled on this server (`preview_unavailable`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /attachments/{id}:
     parameters:
@@ -564,6 +623,21 @@ components:
             checks:
               type: object
               additionalProperties: { type: string, enum: [ok, fail] }
+    Preview:
+      type: object
+      required: [url, expires_at, sandbox, remote_images]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Single-use document URL on the preview origin.
+          example: https://preview.example/v/Jx3w0mQ8b0pVt3rQe1yH6m5VqK2nZcLsA9uF4dTgW7o
+        expires_at: { type: string, format: date-time }
+        sandbox:
+          type: string
+          description: Value for the iframe's sandbox attribute.
+          example: allow-popups allow-popups-to-escape-sandbox
+        remote_images: { type: boolean }
     Error:
       type: object
       required: [error]

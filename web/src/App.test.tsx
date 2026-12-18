@@ -35,6 +35,8 @@ class FakeEventSource {
 interface Backend {
   mailboxes: Mailbox[]
   messages: MessageSummary[]
+  html?: boolean
+  previewError?: string
   calls: { method: string; path: string; headers: Record<string, string>; body?: string }[]
 }
 
@@ -66,7 +68,7 @@ function summary(over: Partial<MessageSummary> = {}): MessageSummary {
   }
 }
 
-function fullMessage(s: MessageSummary): Message {
+function fullMessage(s: MessageSummary, html = false): Message {
   return {
     ...s,
     mailbox_id: MB_ID,
@@ -74,7 +76,7 @@ function fullMessage(s: MessageSummary): Message {
     sent_at: s.received_at,
     text_body: 'Welcome!\nConfirm here: https://shop.example/confirm?t=1.\nThanks',
     text_from_html: false,
-    has_html: false,
+    has_html: html,
     attachments: [
       { id: '01jfakeattach00000000000aa', filename: 'receipt.pdf', content_type: 'application/pdf', size_bytes: 12000, is_inline: false, content_id: '' },
     ],
@@ -107,12 +109,20 @@ function installBackend(b: Backend) {
       b.messages = b.messages.filter((m) => !ids.includes(m.id))
       return ok({ deleted: ids.length })
     }
+    const prev = path.match(/^\/messages\/(\w+)\/preview$/)
+    if (prev && method === 'POST') {
+      if (b.previewError) {
+        return new Response(JSON.stringify({ error: { code: b.previewError, message: 'Unavailable.' } }), { status: 503, headers: { 'content-type': 'application/json' } })
+      }
+      const remote = (JSON.parse(String(init.body)) as { remote_images: boolean }).remote_images
+      return ok({ url: `https://preview.test/v/ticket-${b.calls.length}`, expires_at: new Date().toISOString(), sandbox: 'allow-scripts allow-same-origin', remote_images: remote }, 201)
+    }
     const msg = path.match(/^\/messages\/(\w+)$/)
     if (msg && method === 'GET') {
       const s = b.messages.find((m) => m.id === msg[1])
       if (!s) return new Response(JSON.stringify({ error: { code: 'not_found', message: 'Not found.' } }), { status: 404, headers: { 'content-type': 'application/json' } })
       s.is_read = true
-      return ok(fullMessage(s))
+      return ok(fullMessage(s, b.html))
     }
     return new Response(JSON.stringify({ error: { code: 'not_found', message: 'Not found.' } }), { status: 404, headers: { 'content-type': 'application/json' } })
   })
@@ -232,6 +242,49 @@ describe('workspace', () => {
     window.history.replaceState(null, '', `/message/${MSG_ID}`)
     render(<App />)
     expect(await screen.findByText('Message not found')).toBeTruthy()
+  })
+})
+
+describe('html preview', () => {
+  it('renders sanitized HTML in a sandboxed frame from the preview origin', async () => {
+    backend.mailboxes.push(mailbox())
+    backend.messages.push(summary())
+    backend.html = true
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', `/message/${MSG_ID}`)
+    render(<App />)
+    // Plain text is the default view.
+    expect(await screen.findByText(/Switch to HTML/)).toBeTruthy()
+    expect(document.querySelector('iframe')).toBeNull()
+
+    await user.click(screen.getByRole('radio', { name: 'HTML' }))
+    const frame = (await screen.findByTitle('Email content: Confirm your account')) as HTMLIFrameElement
+    // The sandbox is fixed by the client, never taken from the response.
+    expect(frame.getAttribute('sandbox')).toBe('allow-popups allow-popups-to-escape-sandbox')
+    expect(frame.getAttribute('src')).toMatch(/^https:\/\/preview\.test\/v\/ticket-/)
+    expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
+    const first = backend.calls.filter((c) => c.path.endsWith('/preview'))
+    expect(JSON.parse(first[first.length - 1].body ?? '{}')).toEqual({ remote_images: false })
+    expect(first[first.length - 1].headers['X-Tempora-Request']).toBe('1')
+
+    await user.click(screen.getByRole('button', { name: 'Load remote images' }))
+    expect(await screen.findByText(/The sender can see your IP address/)).toBeTruthy()
+    const calls = backend.calls.filter((c) => c.path.endsWith('/preview'))
+    expect(JSON.parse(calls[calls.length - 1].body ?? '{}')).toEqual({ remote_images: true })
+    // Email HTML never enters the application document.
+    expect(document.body.innerHTML).not.toContain('<script')
+  })
+
+  it('explains when previews are not available', async () => {
+    backend.mailboxes.push(mailbox())
+    backend.messages.push(summary())
+    backend.html = true
+    backend.previewError = 'preview_unavailable'
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', `/message/${MSG_ID}`)
+    render(<App />)
+    await user.click(await screen.findByRole('radio', { name: 'HTML' }))
+    expect(await screen.findByText(/HTML version is not available/)).toBeTruthy()
   })
 })
 

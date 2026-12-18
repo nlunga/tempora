@@ -108,7 +108,21 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - No visual browser check was done in this phase: browser automation wasn't available in this session. Layout and styling are covered only by build and DOM tests, so a manual look is recommended.
 - The legal pages describe what the software does by default. Operators must review them for their jurisdiction and set `TEMPORA_ABUSE_EMAIL`.
 - Two oxlint warnings (`set-state-in-effect`) remain, for the initial data fetches in the mailbox and inbox hooks; that is the intended use of an effect.
-## Phase 7 — Email preview isolation
+## Phase 7 — Email preview isolation ✅
+- [x] Dedicated preview origin: separate Caddy site proxying only `/v/*` to a dedicated API listener (`:8082`); cookies and `Authorization` stripped, `Set-Cookie` removed; startup refuses a preview origin on the same host as the app
+- [x] Single-use, 60-second, single-message tickets (hashed, in memory, capped), issued only to the credential holder through `POST /api/v1/messages/{id}/preview`; tickets never logged (route-pattern logging)
+- [x] Allowlist HTML sanitiser on the HTML5 parser: elements, attributes, URL schemes, `cid:` inline images (raster only, same message), CSS property and value filtering, `<style>` rules and `@media` only, no overlays; nesting bounded
+- [x] Restrictive CSP on previews (`default-src 'none'`, no scripts, CSP `sandbox`, `frame-ancestors` = app) and a sandboxed iframe (no scripts, opaque origin); app CSP `frame-src` limited to the preview origin
+- [x] Remote images blocked by default; explicit opt-in per view, with the privacy consequence explained
+- [x] Plain text stays the default; Text/HTML switch in the viewer; privacy policy, homepage and docs updated
+- [x] Automated security tests: XSS corpus (40+ vectors), re-parse (mutation XSS), fuzzing, preview handler isolation, API authorisation and CSRF, config validation, UI sandbox checks
+- [x] Verified in Docker with a real SMTP message: script, iframe, form, handlers, `javascript:` link, tracking pixel, `@import` and `position:fixed` removed; inline image served; ticket single use; correct CSP; no tickets in logs
+- [x] Docs: EMAIL_PREVIEW_SECURITY.md; architecture, API reference, environment variables, README updated
+
+### Notes
+- Production needs a second domain (or at least a separate host) for previews, with DNS pointing at the server: deployment phase.
+- Not verified in a real browser in this session (no browser automation available). The iframe sandbox and CSP behaviour are checked through headers, attributes and tests, not by observing a browser.
+- Iframe height is fixed (no scripts to measure content); long messages scroll inside the frame.
 ## Phase 8 — Administration and monitoring
 ## Phase 9 — Security and privacy
 ## Phase 10 — Testing

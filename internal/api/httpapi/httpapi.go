@@ -17,6 +17,7 @@ import (
 	"github.com/nlunga/tempora/internal/api/ingest"
 	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/api/message"
+	"github.com/nlunga/tempora/internal/api/preview"
 	"github.com/nlunga/tempora/internal/contract"
 	"github.com/nlunga/tempora/internal/platform/clientip"
 	"github.com/nlunga/tempora/internal/platform/httpx"
@@ -52,10 +53,14 @@ type Deps struct {
 	Attachments *attachments.Store
 	Ingest      *ingest.Service
 	// Events feeds live inbox streams (GET /api/v1/events). Optional.
-	Events       *events.Broker
-	ClientIP     *clientip.Resolver
-	SecureCookie bool
-	Limits       Limits
+	Events *events.Broker
+	// Previews issues tickets for the isolated HTML preview origin at
+	// PreviewOrigin. Optional: without it previews are unavailable.
+	Previews      *preview.Tickets
+	PreviewOrigin string
+	ClientIP      *clientip.Resolver
+	SecureCookie  bool
+	Limits        Limits
 	// GenerationEnabled is the service-wide emergency switch for new
 	// addresses (toggled by administrators in Phase 8).
 	GenerationEnabled *atomic.Bool
@@ -63,20 +68,22 @@ type Deps struct {
 }
 
 type api struct {
-	logger       *slog.Logger
-	mailboxes    *mailbox.Service
-	domains      *domain.Service
-	messages     message.Store
-	files        *attachments.Store
-	events       *events.Broker
-	clientIP     *clientip.Resolver
-	cookies      cookieJar
-	limits       Limits
-	generation   *atomic.Bool
-	now          func() time.Time
-	createLimit  *ratelimit.Limiter
-	apiLimit     *ratelimit.Limiter
-	authFailures *ratelimit.Limiter
+	logger        *slog.Logger
+	mailboxes     *mailbox.Service
+	domains       *domain.Service
+	messages      message.Store
+	files         *attachments.Store
+	events        *events.Broker
+	previews      *preview.Tickets
+	previewOrigin string
+	clientIP      *clientip.Resolver
+	cookies       cookieJar
+	limits        Limits
+	generation    *atomic.Bool
+	now           func() time.Time
+	createLimit   *ratelimit.Limiter
+	apiLimit      *ratelimit.Limiter
+	authFailures  *ratelimit.Limiter
 }
 
 func (a *api) generationEnabled() bool { return a.generation == nil || a.generation.Load() }
@@ -88,6 +95,7 @@ func Public(d Deps) http.Handler {
 	}
 	a := &api{
 		logger: d.Logger, mailboxes: d.Mailboxes, domains: d.Domains, messages: d.Messages, files: d.Attachments, events: d.Events,
+		previews: d.Previews, previewOrigin: d.PreviewOrigin,
 		clientIP: d.ClientIP, cookies: cookieJar{secure: d.SecureCookie}, limits: d.Limits,
 		generation: d.GenerationEnabled, now: d.Now,
 		createLimit:  ratelimit.New(d.Limits.CreatePerHour, time.Hour, d.Limits.CreateBurst, d.Limits.MaxTrackedClients),
@@ -131,6 +139,7 @@ func (a *api) routes() []route {
 		{"POST /api/v1/inbox/{id}/delete", a.bulkDelete},
 		{"GET /api/v1/messages/{id}", a.getMessage},
 		{"DELETE /api/v1/messages/{id}", a.deleteMessage},
+		{"POST /api/v1/messages/{id}/preview", a.createPreview},
 		{"GET /api/v1/attachments/{id}", a.getAttachment},
 		{"GET /api/v1/events", a.streamEvents},
 	}

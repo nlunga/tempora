@@ -1,7 +1,8 @@
 # Tempora — single-host production topology.
 #
 #   web      Component A: static frontend + Caddy reverse proxy (80/443)
-#   api      Component B: core backend (public :8080, internal :8081)
+#   api      Component B: core backend (public :8080, internal :8081,
+#            preview :8082 for the isolated email preview origin)
 #   mailer   Component C: Go email processing engine (:8082 internal)
 #   postfix  Component C: SMTP edge (25)
 #
@@ -48,8 +49,13 @@ services:
     ports:
       - "${TEMPORA_HTTP_PORT:-80}:8080"
       - "${TEMPORA_HTTPS_PORT:-443}:8443"
+      # Plain-HTTP preview origin for local use; with a hostname in
+      # TEMPORA_PREVIEW_SITE_ADDRESS the preview is served on 443 instead.
+      - "${TEMPORA_PREVIEW_PORT:-8090}:8090"
     environment:
       TEMPORA_SITE_ADDRESS: ${TEMPORA_SITE_ADDRESS:-:8080}
+      TEMPORA_PREVIEW_SITE_ADDRESS: ${TEMPORA_PREVIEW_SITE_ADDRESS:-:8090}
+      TEMPORA_PREVIEW_ORIGIN: ${TEMPORA_PREVIEW_ORIGIN:-}
     volumes:
       - caddy_data:/data
       - caddy_config:/config
@@ -94,6 +100,8 @@ services:
       TEMPORA_MAILBOX_MAX_EXTENSIONS: ${TEMPORA_MAILBOX_MAX_EXTENSIONS:-3}
       TEMPORA_MAILBOX_MAX_PER_CLIENT: ${TEMPORA_MAILBOX_MAX_PER_CLIENT:-5}
       TEMPORA_COOKIE_SECURE: ${TEMPORA_COOKIE_SECURE:-true}
+      TEMPORA_PREVIEW_ORIGIN: ${TEMPORA_PREVIEW_ORIGIN:-}
+      TEMPORA_APP_ORIGIN: ${TEMPORA_APP_ORIGIN:-}
       TEMPORA_RATE_CREATE_PER_HOUR: ${TEMPORA_RATE_CREATE_PER_HOUR:-10}
       TEMPORA_RATE_CREATE_BURST: ${TEMPORA_RATE_CREATE_BURST:-5}
       GOMEMLIMIT: ${TEMPORA_API_GOMEMLIMIT:-200MiB}

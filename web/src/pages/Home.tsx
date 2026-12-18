@@ -14,7 +14,7 @@ const STEPS = [
 const PRIVACY = [
   { Icon: UserX, title: 'No account, no profile', text: 'There is nothing to sign up for. We never ask for your name, phone number or real email address.' },
   { Icon: KeyRound, title: 'Only you can open your inbox', text: 'Knowing an address is not enough to read it. Access needs a private key stored in a secure, HttpOnly cookie in your browser.' },
-  { Icon: EyeOff, title: 'Senders can’t track you', text: 'Messages are shown as plain text, so tracking pixels, remote images and scripts never load.' },
+  { Icon: EyeOff, title: 'Senders can’t track you', text: 'Messages open as plain text. The HTML view runs in an isolated frame with scripts disabled, and remote images and tracking pixels stay blocked unless you choose to load them.' },
   { Icon: Trash2, title: 'Deleted, not archived', text: 'Messages and attachments are permanently deleted when an address expires or when you delete them.' },
 ]
 

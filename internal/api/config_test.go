@@ -98,3 +98,27 @@ func TestConfigDomainHealthAndStrategy(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigPreviewOrigins(t *testing.T) {
+	cases := []struct {
+		preview, app string
+		ok           bool
+	}{
+		{"", "", true}, // previews disabled
+		{"https://preview.example", "https://app.example", true},
+		{"http://127.0.0.1:8089/", "http://localhost:8088", true},
+		{"https://preview.example", "", false},                        // app origin required
+		{"http://localhost:8089", "http://localhost:8088", false},     // same host, different port: shared cookies
+		{"https://APP.example", "https://app.example", false},         // same host
+		{"https://preview.example/v", "https://app.example", false},   // not an origin
+		{"ftp://preview.example", "https://app.example", false},       // scheme
+		{"https://u:p@preview.example", "https://app.example", false}, // userinfo
+		{"https://preview.example", "app.example", false},
+	}
+	for _, c := range cases {
+		errs := validatePreviewOrigins(strings.TrimSuffix(c.preview, "/"), c.app)
+		if (len(errs) == 0) != c.ok {
+			t.Errorf("preview=%q app=%q: errs=%v, want ok=%v", c.preview, c.app, errs, c.ok)
+		}
+	}
+}

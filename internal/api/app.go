@@ -21,6 +21,7 @@ import (
 	"github.com/nlunga/tempora/internal/api/httpapi"
 	"github.com/nlunga/tempora/internal/api/ingest"
 	"github.com/nlunga/tempora/internal/api/mailbox"
+	"github.com/nlunga/tempora/internal/api/preview"
 	"github.com/nlunga/tempora/internal/api/retention"
 	"github.com/nlunga/tempora/internal/api/settings"
 	"github.com/nlunga/tempora/internal/api/store/sqlite"
@@ -171,6 +172,13 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			MaxSubscribers: 2000, MaxPerClient: 6, MailboxesPerSub: 20, SubscriberBacklog: 16,
 		}),
 	}
+	var previews *preview.Tickets
+	if cfg.PreviewOrigin != "" {
+		previews = preview.NewTickets(10_000, nil)
+		deps.Previews, deps.PreviewOrigin = previews, cfg.PreviewOrigin
+	} else {
+		logger.Warn("TEMPORA_PREVIEW_ORIGIN is not set: HTML previews are disabled (messages are shown as text)")
+	}
 	if !cfg.SecureCookies {
 		logger.Warn("TEMPORA_COOKIE_SECURE=false: mailbox cookies are not marked Secure; use only for local development")
 	}
@@ -192,6 +200,17 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	internal := httpx.NewServer(cfg.InternalAddr, httpapi.Internal(deps), logger.With("listener", "internal"))
 
 	g, gctx := errgroup.WithContext(ctx)
+	if previews != nil {
+		// The preview listener serves untrusted, sanitized email HTML for
+		// the separate preview origin. It shares no handler, cookie or
+		// route with the public API.
+		pl := logger.With("listener", "preview")
+		previewSrv := httpx.NewServer(cfg.PreviewAddr, httpx.ObserveRoutes(pl, preview.NewHandler(preview.HandlerConfig{
+			Tickets: previews, Store: store, Files: files, Logger: pl,
+			Origin: cfg.PreviewOrigin, AppOrigin: cfg.AppOrigin,
+		})), pl)
+		g.Go(func() error { return httpx.Serve(gctx, previewSrv, cfg.ShutdownGrace, logger) })
+	}
 	g.Go(func() error { return httpx.Serve(gctx, public, cfg.ShutdownGrace, logger) })
 	g.Go(func() error { return httpx.Serve(gctx, internal, cfg.ShutdownGrace, logger) })
 	g.Go(func() error { worker.Run(gctx); return nil })
