@@ -1,0 +1,76 @@
+# Tempora
+
+Tempora is a privacy-first disposable email platform: visit the site, get an
+instant temporary address, and receive genuine email in a live inbox that
+expires automatically.
+
+> **Status: under active development (Phase 2 of 13 complete).**
+> The foundation is in place; mailbox generation, real email reception and
+> the product UI are being built phase by phase. See [CHECKLIST.md](CHECKLIST.md)
+> for exactly what is implemented and verified.
+
+## Architecture at a glance
+
+Tempora is three independently deployable components:
+
+| Component | Path | Role |
+|---|---|---|
+| **A — Frontend** | `web/` | React + TypeScript + Vite + Tailwind, served by Caddy |
+| **B — Core backend** | `cmd/tempora-api`, `internal/api` | Go modular monolith; sole owner of the database; public REST API and internal API |
+| **C — Email engine** | `deploy/postfix`, `cmd/tempora-mailer`, `internal/mailer` | Postfix SMTP edge + Go processing engine with its own durable queue |
+
+The components share only `internal/contract` (the versioned internal API)
+and `internal/platform` (infrastructure helpers). Import boundaries are
+enforced by `depguard` in CI. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Quick start (local, Docker)
+
+Requirements: Docker with Compose v2, GNU Make.
+
+```sh
+make setup          # creates .env from .env.example, generates ./secrets, installs web deps
+make up             # builds and starts web, api, mailer, postfix (PROFILE=2gb by default)
+make ps             # all four services should report "healthy"
+make smoke          # probes the running stack
+```
+
+Defaults publish ports 80, 443 and 25. To avoid clashes locally, set e.g.
+`TEMPORA_HTTP_PORT=8088` and `TEMPORA_SMTP_PORT=2525` in `.env`, then run
+`TEMPORA_HTTP_PORT=8088 TEMPORA_SMTP_PORT=2525 make smoke`.
+
+## Local development without Docker
+
+Requirements: Go (the toolchain in `go.mod` is fetched automatically), Node 22+.
+
+```sh
+make secrets
+make dev-api        # terminal 1 — public :8080, internal :8081
+make dev-mailer     # terminal 2 — health/status :8082
+make dev-web        # terminal 3 — http://localhost:5173 (proxies /api to :8080)
+```
+
+## Quality gates
+
+```sh
+make fmt-check lint test vuln build
+```
+
+CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
+`govulncheck`, `npm audit`, secret scanning, image builds and Trivy scans.
+
+## Repository layout
+
+```
+cmd/                 service entrypoints (tempora-api, tempora-mailer)
+internal/api/        Component B (httpapi, store, …)
+internal/mailer/     Component C Go engine (apiclient, queue, …)
+internal/contract/   versioned internal API between B and C
+internal/platform/   config, logging, HTTP, SQLite, service auth
+web/                 Component A
+deploy/              Caddy, Postfix, resource profiles, scripts
+docs/                documentation
+```
+
+## License
+
+To be decided by the project owner.
