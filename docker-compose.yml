@@ -76,8 +76,18 @@ services:
       <<: *common-env
       TEMPORA_API_DATA_DIR: /data
       TEMPORA_API_DB_READ_CONNS: ${TEMPORA_API_DB_READ_CONNS:-4}
+      TEMPORA_MAILBOX_KEY_FILE: /run/secrets/mailbox_key
+      TEMPORA_DOMAINS: ${TEMPORA_DOMAINS:-}
+      TEMPORA_DOMAIN_USER_SELECTION: ${TEMPORA_DOMAIN_USER_SELECTION:-true}
+      TEMPORA_MAILBOX_LIFETIME: ${TEMPORA_MAILBOX_LIFETIME:-2h}
+      TEMPORA_MAILBOX_MAX_LIFETIME: ${TEMPORA_MAILBOX_MAX_LIFETIME:-24h}
+      TEMPORA_MAILBOX_MAX_EXTENSIONS: ${TEMPORA_MAILBOX_MAX_EXTENSIONS:-3}
+      TEMPORA_MAILBOX_MAX_PER_CLIENT: ${TEMPORA_MAILBOX_MAX_PER_CLIENT:-5}
+      TEMPORA_COOKIE_SECURE: ${TEMPORA_COOKIE_SECURE:-true}
+      TEMPORA_RATE_CREATE_PER_HOUR: ${TEMPORA_RATE_CREATE_PER_HOUR:-10}
+      TEMPORA_RATE_CREATE_BURST: ${TEMPORA_RATE_CREATE_BURST:-5}
       GOMEMLIMIT: ${TEMPORA_API_GOMEMLIMIT:-200MiB}
-    secrets: [internal_token]
+    secrets: [internal_token, mailbox_key]
     volumes:
       - api_data:/data
     networks: [app, core]
@@ -155,3 +165,5 @@ volumes:
 secrets:
   internal_token:
     file: ${TEMPORA_SECRETS_DIR:-./secrets}/internal_token
+  mailbox_key:
+    file: ${TEMPORA_SECRETS_DIR:-./secrets}/mailbox_key

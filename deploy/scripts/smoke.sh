@@ -26,4 +26,15 @@ check "api ready via proxy"      curl -fsS "$BASE_URL/api/v1/ready"
 check "internal api not proxied" sh -c "curl -s '$BASE_URL/internal/v1/health' | grep -q '<div id=\"root\">'"
 check "smtp banner"              sh -c "(sleep 1; printf 'QUIT\r\n') | nc -w 5 '$SMTP_HOST' '$SMTP_PORT' | grep -q '^220 '"
 
+# Mailbox lifecycle through the proxy (uses a temporary cookie jar).
+jar="$(mktemp)"
+trap 'rm -f "$jar"' EXIT
+api() { curl -fsS -b "$jar" -c "$jar" -H 'X-Tempora-Request: 1' "$@"; }
+created="$(api -X POST "$BASE_URL/api/v1/addresses" 2>/dev/null || true)"
+id="$(printf '%s' "$created" | sed -n 's/.*"id":"\([0-9a-z]*\)".*/\1/p')"
+check "mailbox created"          test -n "$id"
+check "inbox readable by owner"  api "$BASE_URL/api/v1/inbox/$id"
+check "inbox denied without cookie" sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$BASE_URL/api/v1/inbox/$id')\" = 404 ]"
+check "mailbox deleted"          api -X DELETE "$BASE_URL/api/v1/addresses/$id"
+
 exit "$fail"
