@@ -170,16 +170,20 @@ func totpCode(secret []byte, counter uint64) string {
 }
 
 // totpVerify accepts the current code and one step either side (clock
-// drift). Codes are compared in constant time.
-func totpVerify(secret []byte, code string, now time.Time) bool {
+// drift), returning the time step that matched. Codes are compared in
+// constant time.
+func totpVerify(secret []byte, code string, now time.Time) (uint64, bool) {
 	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
 	if len(code) != 6 {
-		return false
+		return 0, false
 	}
 	step := uint64(now.Unix() / 30) //nolint:gosec // G115: time is after 1970
+	var matched uint64
 	ok := 0
 	for _, c := range []uint64{step - 1, step, step + 1} {
-		ok |= subtle.ConstantTimeCompare([]byte(totpCode(secret, c)), []byte(code))
+		eq := subtle.ConstantTimeCompare([]byte(totpCode(secret, c)), []byte(code))
+		matched = uint64(subtle.ConstantTimeSelect(eq, int(c), int(matched))) //nolint:gosec // G115: steps fit in int on 64-bit
+		ok |= eq
 	}
-	return ok == 1
+	return matched, ok == 1
 }

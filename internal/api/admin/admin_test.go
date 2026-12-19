@@ -196,6 +196,20 @@ func TestMFA(t *testing.T) {
 	if _, _, err := svc.Login(ctx, "alice", "correct horse battery", code); err != nil {
 		t.Fatalf("valid code: %v", err)
 	}
+	// A code works once: replaying it inside its window is refused, and so
+	// is the previous step's code (still within the drift allowance).
+	if _, _, err := svc.Login(ctx, "alice", "correct horse battery", code); !errors.Is(err, admin.ErrInvalidCredentials) {
+		t.Fatalf("replayed code: %v", err)
+	}
+	env.Clock.Advance(30 * time.Second)
+	if _, _, err := svc.Login(ctx, "alice", "correct horse battery", code); !errors.Is(err, admin.ErrInvalidCredentials) {
+		t.Fatalf("earlier code after a later login: %v", err)
+	}
+	code = admin.TOTPCodeForTest(t, secret, env.Clock.Now())
+	if _, _, err := svc.Login(ctx, "alice", "correct horse battery", code); err != nil {
+		t.Fatalf("next code: %v", err)
+	}
+	_ = svc.Unlock(ctx, "cli", "alice") // the refused replays counted as failures
 	// Wrong password with a valid code is still refused.
 	if _, _, err := svc.Login(ctx, "alice", "wrong password!!", code); !errors.Is(err, admin.ErrInvalidCredentials) {
 		t.Fatalf("wrong password: %v", err)

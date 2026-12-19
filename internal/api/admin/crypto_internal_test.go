@@ -27,11 +27,30 @@ func TestTOTPRFC6238Vectors(t *testing.T) {
 	}
 	now := time.Unix(1111111111, 0)
 	// 081804 is the previous 30 s step: accepted as clock drift.
-	if !totpVerify(secret, "050471", now) || !totpVerify(secret, "081804", now) {
+	if _, ok := totpVerify(secret, "050471", now); !ok {
+		t.Fatal("current code rejected")
+	}
+	if _, ok := totpVerify(secret, "081804", now); !ok {
 		t.Error("valid or drifted code rejected")
 	}
-	if totpVerify(secret, "050471", now.Add(2*time.Minute)) || totpVerify(secret, "05047", now) || totpVerify(secret, "abcdef", now) {
+	if !rejects(secret, "050471", now.Add(2*time.Minute)) || !rejects(secret, "05047", now) || !rejects(secret, "abcdef", now) {
 		t.Error("invalid code accepted")
+	}
+}
+
+func rejects(secret []byte, code string, now time.Time) bool {
+	_, ok := totpVerify(secret, code, now)
+	return !ok
+}
+
+func TestTOTPReportsMatchedStep(t *testing.T) {
+	secret := []byte("12345678901234567890")
+	now := time.Unix(1111111111, 0)
+	if step, ok := totpVerify(secret, "050471", now); !ok || step != 1111111111/30 {
+		t.Errorf("current: step %d ok %v", step, ok)
+	}
+	if step, ok := totpVerify(secret, "081804", now); !ok || step != 1111111111/30-1 {
+		t.Errorf("previous: step %d ok %v", step, ok)
 	}
 }
 
