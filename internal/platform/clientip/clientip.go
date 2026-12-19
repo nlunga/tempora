@@ -92,17 +92,33 @@ func (r *Resolver) Addr(req *http.Request) netip.Addr {
 
 // Key returns an opaque, non-reversible key identifying the client.
 func (r *Resolver) Key(req *http.Request) string {
+	return r.Keys(req).Client
+}
+
+// ClientKeys identify a client and, for IPv6, the /48 network it is in.
+type ClientKeys struct {
+	Client  string // IPv4 address or IPv6 /64, as an opaque HMAC
+	Network string // IPv6 /48 as an opaque HMAC; empty for IPv4
+}
+
+// Keys returns the client and network keys for req. Networks matter for
+// IPv6 only, where one subscriber commonly holds 65,536 /64s; IPv4
+// addresses are scarce enough to limit individually.
+func (r *Resolver) Keys(req *http.Request) ClientKeys {
 	a := r.Addr(req)
-	var subject string
 	switch {
 	case !a.IsValid():
-		subject = "unknown"
+		return ClientKeys{Client: r.hash("unknown")}
 	case a.Is6():
-		p, _ := a.Prefix(64)
-		subject = p.String()
+		client, _ := a.Prefix(64)
+		network, _ := a.Prefix(48)
+		return ClientKeys{Client: r.hash(client.String()), Network: r.hash("net:" + network.String())}
 	default:
-		subject = a.String()
+		return ClientKeys{Client: r.hash(a.String())}
 	}
+}
+
+func (r *Resolver) hash(subject string) string {
 	m := hmac.New(sha256.New, r.key[:])
 	m.Write([]byte(subject))
 	return hex.EncodeToString(m.Sum(nil)[:16])

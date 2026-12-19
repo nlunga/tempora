@@ -50,7 +50,7 @@ type AdminDeps struct {
 type adminAPI struct {
 	*api
 	d          AdminDeps
-	loginLimit *ratelimit.Limiter
+	loginLimit *ratelimit.Tiered
 }
 
 type adminCtxKey struct{}

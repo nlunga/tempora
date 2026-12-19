@@ -55,9 +55,10 @@ func tooMany(w http.ResponseWriter, r *http.Request, retry time.Duration, msg st
 }
 
 // limit applies a per-client limiter to a handler.
-func (a *api) limit(l *ratelimit.Limiter, name string, next http.HandlerFunc) http.HandlerFunc {
+func (a *api) limit(l *ratelimit.Tiered, name string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ok, retry := l.Allow(a.clientIP.Key(r)); !ok {
+		k := a.clientIP.Keys(r)
+		if ok, retry := l.Allow(k.Client, k.Network); !ok {
 			a.metrics.rateLimit(name)
 			tooMany(w, r, retry, "Too many requests. Please slow down.")
 			return
