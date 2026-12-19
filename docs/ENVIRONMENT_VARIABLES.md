@@ -137,6 +137,16 @@ this from one `.env` entry each.
 | `TEMPORA_MX_HOSTNAME` | `localhost` | SMTP hostname (banner/HELO). Must match your MX target. |
 | `TEMPORA_MAILER_HOST` | `mailer` | Host name of tempora-mailer on the `mail` network. |
 | `TEMPORA_SMTP_TLS_DIR` (compose) | `./secrets/smtp-tls` | Host directory mounted at `/etc/postfix/tls`. When it contains `fullchain.pem` and `privkey.pem`, Postfix offers STARTTLS (TLS 1.2+, strong ciphers, opportunistic); otherwise STARTTLS is off. |
+| `TEMPORA_SMTP_LIMIT_EXCEPTIONS` | — | Networks (CIDR, space or comma separated) exempt from Postfix's per-client limits: 10 concurrent connections, 30 connections, 60 messages and 120 recipients per minute. Use for a trusted relay or a load-test generator; never for the open internet in production. |
+
+With Docker Compose, the operational settings in this document (limits,
+lifetimes, alerts, retention, admin sessions, worker counts) can be set in
+`.env`; `docker-compose.yml` passes them to their container, and an empty
+value means the default shown here. Listen addresses and data paths are
+fixed by the container layout. Mailbox key rotation
+(`TEMPORA_MAILBOX_PREVIOUS_KEY*`, `TEMPORA_MAILBOX_KEY_VERSION`) is not yet
+wired into the compose file and requires adding the previous key as a
+secret by hand.
 
 ## docker compose / deployment (`.env`)
 

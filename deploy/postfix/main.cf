@@ -61,4 +61,11 @@ smtpd_soft_error_limit = 5
 default_process_limit = 50
 # Mailboxes live for hours, so do not hold undeliverable mail for days.
 maximal_queue_lifetime = 4h
+# The only delivery is the local LMTP hand-off to tempora-mailer. After a
+# mailer restart, retry within seconds rather than Postfix's internet-scale
+# defaults (5 min minimum backoff, 5 min queue scans), which delayed
+# in-flight messages by about 8 minutes in the Phase 10 recovery test.
+queue_run_delay = 15s
+minimal_backoff_time = 15s
+maximal_backoff_time = 5m
 bounce_queue_lifetime = 0
