@@ -113,3 +113,80 @@ func TestExpiredMailboxAttachmentsAreRemoved(t *testing.T) {
 		t.Fatalf("after expiry: %+v %v (files %d)", r, err, countFiles())
 	}
 }
+
+// fakeStore counts calls and can fail, to test the worker loop on its own.
+type fakeStore struct {
+	expire  []int // results returned by successive ExpireMailboxes calls
+	calls   int
+	failErr error
+}
+
+func (f *fakeStore) ExpireMailboxes(context.Context, time.Time, int) (int, error) {
+	f.calls++
+	if f.failErr != nil {
+		return 0, f.failErr
+	}
+	if len(f.expire) == 0 {
+		return 0, nil
+	}
+	n := f.expire[0]
+	f.expire = f.expire[1:]
+	return n, nil
+}
+
+func (f *fakeStore) PurgeTombstones(context.Context, time.Time, int) (int, error) { return 0, nil }
+
+func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestRunRecordsStatusAndTotals(t *testing.T) {
+	st := &fakeStore{expire: []int{2, 0, 3}}
+	orphanRuns := 0
+	w := retention.NewWorker(st, retention.Config{
+		Interval: 10 * time.Millisecond, BatchSize: 100, OrphanInterval: time.Hour,
+		OrphanSweep: func(context.Context, time.Time) (int, error) { orphanRuns++; return 1, nil },
+	}, discard())
+	if (w.Last() != retention.Status{}) {
+		t.Fatal("status before the first sweep must be zero")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for w.Last().TotalExpired < 5 {
+		if time.Now().After(deadline) {
+			t.Fatalf("status = %+v, want 5 expired in total", w.Last())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	s := w.Last()
+	if s.At.IsZero() || s.Error != "" || s.TotalOrphans != 1 {
+		t.Fatalf("status = %+v", s)
+	}
+	// The orphan sweep walks the attachment directory, so it is throttled to
+	// once per OrphanInterval however often the worker runs.
+	if orphanRuns != 1 {
+		t.Fatalf("orphan sweep ran %d times, want 1 per OrphanInterval", orphanRuns)
+	}
+}
+
+func TestRunRecordsFailures(t *testing.T) {
+	st := &fakeStore{failErr: errors.New("database is locked")}
+	w := retention.NewWorker(st, retention.Config{Interval: time.Hour}, discard())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for w.Last().Error == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("failed sweep was not recorded")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got := w.Last().Error; got != "database is locked" {
+		t.Fatalf("error = %q", got)
+	}
+}

@@ -20,6 +20,10 @@ esac
 case "$TEMPORA_MAILER_HOST" in
   ''|*[!A-Za-z0-9.-]*) echo "invalid TEMPORA_MAILER_HOST" >&2; exit 1 ;;
 esac
+: "${TEMPORA_SMTP_LIMIT_EXCEPTIONS:=}"
+case "$TEMPORA_SMTP_LIMIT_EXCEPTIONS" in
+  *[!]0-9A-Fa-f.:/[\ ,]*) echo "invalid TEMPORA_SMTP_LIMIT_EXCEPTIONS (networks in CIDR form only)" >&2; exit 1 ;;
+esac
 
 m="$TEMPORA_MAILER_HOST"
 postconf -e "myhostname = ${TEMPORA_MX_HOSTNAME}" \
@@ -30,6 +34,13 @@ postconf -e "myhostname = ${TEMPORA_MX_HOSTNAME}" \
             "virtual_transport = lmtp:inet:${m}:10024" \
             "smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unauth_destination, reject_unlisted_recipient, check_policy_service inet:${m}:10026" \
             "smtpd_end_of_data_restrictions = check_policy_service inet:${m}:10026"
+
+# Networks exempt from the per-client connection and message rate limits
+# in main.cf (for example a trusted relay or a load-test generator).
+if [ -n "$TEMPORA_SMTP_LIMIT_EXCEPTIONS" ]; then
+  postconf -e "smtpd_client_event_limit_exceptions = \$mynetworks, ${TEMPORA_SMTP_LIMIT_EXCEPTIONS}"
+  echo "tempora: per-client SMTP limits do not apply to ${TEMPORA_SMTP_LIMIT_EXCEPTIONS}"
+fi
 
 # Opportunistic STARTTLS when a certificate is mounted (TEMPORA_SMTP_TLS_DIR
 # in compose). Senders may still deliver without TLS: inbound MX TLS cannot

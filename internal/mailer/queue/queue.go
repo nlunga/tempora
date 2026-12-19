@@ -182,13 +182,31 @@ func (q *Queue) Failed(ctx context.Context, id, reason string, now time.Time) er
 	return q.finish(ctx, id, StateFailed, reason, "", now, now)
 }
 
-// RecoverExpired returns jobs whose worker lease expired (a crash or
-// shutdown mid-processing) to the retry state.
+// RecoverExpired returns jobs whose worker lease expired (a worker stuck
+// or lost mid-processing) to the retry state.
 func (q *Queue) RecoverExpired(ctx context.Context, now time.Time) (int, error) {
-	res, err := q.db.W.ExecContext(ctx, `
-		UPDATE ingest_jobs SET state = 'retry', locked_until = NULL, next_attempt_at = ?, updated_at = ?,
+	return q.recover(ctx, now, true)
+}
+
+// RecoverInterrupted returns every job marked as processing to the retry
+// state, due immediately, whatever its lease. Only one mailer process uses
+// a queue database, so at startup any such job belongs to a previous
+// process that crashed or was killed; waiting for its lease to expire
+// would delay that mail by up to the lease length.
+func (q *Queue) RecoverInterrupted(ctx context.Context, now time.Time) (int, error) {
+	return q.recover(ctx, now, false)
+}
+
+func (q *Queue) recover(ctx context.Context, now time.Time, expiredOnly bool) (int, error) {
+	query := `UPDATE ingest_jobs SET state = 'retry', locked_until = NULL, next_attempt_at = ?, updated_at = ?,
 			last_error = 'processing interrupted'
-		WHERE state = 'processing' AND locked_until < ?`, ms(now), ms(now), ms(now))
+		WHERE state = 'processing'`
+	args := []any{ms(now), ms(now)}
+	if expiredOnly {
+		query += ` AND locked_until < ?`
+		args = append(args, ms(now))
+	}
+	res, err := q.db.W.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
