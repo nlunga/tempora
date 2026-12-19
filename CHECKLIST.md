@@ -164,7 +164,19 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - Accepted residual risks (details in SECURITY_REVIEW.md): large IPv4 botnets can still fill limiter tables (bounded, fail closed); log age bounded by size, not time; base images pinned by tag; admin console on the public origin (allowlist recommended); no virus scanning; inbound SPF/DKIM/DMARC not shown yet.
 - A real certificate for the MX hostname, the firewall and time-based log rotation are deployment steps.
 - CI's new DAST job runs for the first time with this merge.
-## Phase 10 — Testing
+## Phase 10 — Testing ✅
+- [x] Unit and integration tests: gaps closed (retention worker loop, mailer worker loop and crash recovery, logging); Go coverage of `internal/...` 81.6 % → 82.8 %; web 41 tests
+- [x] End-to-end tests (Playwright) on an isolated stack with real SMTP delivery: all 21 brief scenarios plus API outage, credential storage and forged cookies — 20/20 pass (`tests/e2e`, `make e2e`, in CI)
+- [x] Security regression tests mapped to every brief item (Go, e2e, smoke), including oversized and malformed mail at SMTP
+- [x] Multi-domain tests: delivery per domain, wrong-domain refusal, disable/enable
+- [x] Queue recovery tests: Go (claimed jobs, leases, retries) and stack (mailer SIGKILL mid-load; core API outage)
+- [x] Load tests (k6 + `smtpload`, `make load`): 436 msg/s accepted, 277 msg/s stored; 174 req/s HTTP at p95 9.0 ms with 0 errors; crash recovery 30 s with no loss or duplicates; 925 mailboxes expired under load
+- [x] Fixed: mailer waited up to 5 min for leases of a crashed process (T-1); Postfix retry timers delayed recovery by ~8 min (T-2); 25 documented settings not passed by compose (T-3)
+- [x] Report with evidence: `docs/TEST_REPORT.md`, `docs/test-evidence/phase-10/`; guide: `docs/TESTING.md`
+
+### Notes
+- Load ran on one laptop with the 2 GB profile; numbers describe that machine, not a production server.
+- Postfix peaked at 105 of 128 MiB under load (review in Phase 11). Mailbox key rotation is not wired into compose (Phase 12). Frontend coverage is not measured.
 ## Phase 11 — Optimisation and database readiness
 ## Phase 12 — Documentation
 ## Phase 13 — Final review

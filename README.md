@@ -78,6 +78,8 @@ CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 | [EMAIL_PIPELINE.md](docs/EMAIL_PIPELINE.md) | Receiving mail: guarantees, limits, queue operations, recovery |
 | [SECURITY.md](docs/SECURITY.md) | Threat model, controls, privacy, secure deployment checklist, security tooling |
 | [SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Phase 9 security review: classified findings, fixes, tool results |
+| [TESTING.md](docs/TESTING.md) | Test layers and how to run unit, end-to-end and load tests |
+| [TEST_REPORT.md](docs/TEST_REPORT.md) | Phase 10 results: end-to-end, security, recovery and load measurements |
 | [EMAIL_PREVIEW_SECURITY.md](docs/EMAIL_PREVIEW_SECURITY.md) | HTML email isolation: preview origin, tickets, sanitiser, CSP, sandbox |
 | [ADMIN_MANUAL.md](docs/ADMIN_MANUAL.md) | Administrator accounts, MFA, the `/admin` console, runtime settings, emergency procedures |
 | [MONITORING.md](docs/MONITORING.md) | Metrics, alerts and webhook, Prometheus endpoints, backups and restore |
