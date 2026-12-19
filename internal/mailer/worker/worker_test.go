@@ -219,3 +219,53 @@ func TestMissingSpoolFails(t *testing.T) {
 		t.Fatalf("job = %+v", j)
 	}
 }
+
+// TestRunRecoversInterruptedJobsAndWakesOnNotify runs the real worker loop:
+// a job claimed by a process that crashed is recovered as soon as the pool
+// starts, even though its lease has not expired, and delivered; a job enqueued later is picked up on
+// Notify without waiting for the poll interval.
+func TestRunRecoversInterruptedJobsAndWakesOnNotify(t *testing.T) {
+	e := newEnv(t)
+	e.pool.cfg.PollInterval = time.Hour // only Notify or recovery can drive work
+	ctx := context.Background()
+	e.enqueue(t, rawMessage, "first@alpha.test")
+	// Simulate the crash: the job is claimed, then its owner disappears.
+	// Its lease is still valid; a restarted pool must not wait for it.
+	if _, err := e.q.Claim(ctx, e.now, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { e.pool.Run(runCtx); close(done) }()
+	waitDelivered := func(n int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			jobs, err := e.q.List(ctx, queue.StateDelivered, 10)
+			if err == nil && len(jobs) == n {
+				return
+			}
+			if time.Now().After(deadline) {
+				all, _ := e.q.List(ctx, "", 10)
+				t.Fatalf("delivered %d jobs, want %d; jobs: %+v", len(jobs), n, all)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitDelivered(1)
+
+	e.enqueue(t, strings.Replace(rawMessage, "Hello", "Second", 1), "second@alpha.test")
+	e.pool.Notify()
+	waitDelivered(2)
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop after cancellation")
+	}
+	if len(e.api.calls) != 2 || e.api.calls[0].Recipient != "first@alpha.test" || e.api.calls[1].Subject != "Second" {
+		t.Fatalf("ingested = %+v", e.api.calls)
+	}
+}

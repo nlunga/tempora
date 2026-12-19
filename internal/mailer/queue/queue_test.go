@@ -205,3 +205,33 @@ func TestMigrationsRoundTrip(t *testing.T) {
 		t.Fatalf("up: %v", err)
 	}
 }
+
+func TestRecoverInterruptedIgnoresLeases(t *testing.T) {
+	q, _ := open(t)
+	ctx := context.Background()
+	if _, err := q.Enqueue(ctx, msg('a', "x@d.test", "y@d.test")); err != nil {
+		t.Fatal(err)
+	}
+	// Two jobs claimed with long leases by a process that then died.
+	for i := 0; i < 2; i++ {
+		if _, err := q.Claim(ctx, t0, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _ := q.RecoverExpired(ctx, t0.Add(time.Minute)); n != 0 {
+		t.Fatal("RecoverExpired must respect live leases")
+	}
+	if n, err := q.RecoverInterrupted(ctx, t0.Add(time.Minute)); err != nil || n != 2 {
+		t.Fatalf("RecoverInterrupted = %d %v, want both jobs", n, err)
+	}
+	// Both are due immediately, and nothing else was touched.
+	for i := 0; i < 2; i++ {
+		j, err := q.Claim(ctx, t0.Add(time.Minute), time.Minute)
+		if err != nil || j.LastError != "processing interrupted" {
+			t.Fatalf("claim after recovery = %+v %v", j, err)
+		}
+	}
+	if n, _ := q.RecoverInterrupted(ctx, t0.Add(time.Minute)); n != 2 {
+		t.Fatalf("re-claimed jobs are processing again; recovery should find %d", n)
+	}
+}

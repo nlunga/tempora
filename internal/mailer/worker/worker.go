@@ -83,10 +83,10 @@ func (p *Pool) Notify() {
 }
 
 // Run starts the workers and blocks until ctx is cancelled. Jobs being
-// processed at shutdown are abandoned and their leases expire, so they are
-// retried after restart.
+// processed at shutdown or in a crash are abandoned; Run first returns all
+// of them to the queue, so they are retried straight after a restart.
 func (p *Pool) Run(ctx context.Context) {
-	if n, err := p.queue.RecoverExpired(ctx, p.now()); err != nil {
+	if n, err := p.queue.RecoverInterrupted(ctx, p.now()); err != nil {
 		p.logger.Error("recovering interrupted jobs", "error", err)
 	} else if n > 0 {
 		p.logger.Warn("recovered interrupted jobs", "count", n)
