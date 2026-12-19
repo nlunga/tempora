@@ -59,6 +59,7 @@ ENV
     ;;
   logs)
     shift
+    if [ ! -f "$state/e2e.env" ]; then echo "stack $project was not started"; exit 0; fi
     compose logs "$@"
     ;;
   compose)

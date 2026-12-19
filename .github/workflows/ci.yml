@@ -70,7 +70,10 @@ jobs:
 
   images:
     name: Container build and scan
-    runs-on: ubuntu-latest
+    # Pinned: `playwright install --with-deps` installs system packages and
+    # supports only the Ubuntu releases its version knows (1.55: up to
+    # 24.04). Move together with the @playwright/test version.
+    runs-on: ubuntu-24.04
     needs: [go, web]
     steps:
       - uses: actions/checkout@v4
