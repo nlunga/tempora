@@ -28,6 +28,7 @@ http://:8079 {
 
 	header {
 		-Server
+		-Via
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
@@ -69,6 +70,7 @@ http://:8079 {
 
 	header {
 		-Server
+		-Via
 		Strict-Transport-Security "max-age=31536000"
 	}
 	# Defence in depth: nothing on this origin uses credentials.
