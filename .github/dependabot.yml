@@ -1,0 +1,29 @@
+# Weekly dependency update pull requests. Each one runs the full CI
+# (tests, govulncheck, npm audit, image scans) before it can be merged.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: develop
+    groups:
+      go-dependencies: { patterns: ["*"] }
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    target-branch: develop
+    groups:
+      web-production: { dependency-type: production }
+      web-development: { dependency-type: development }
+
+  # Base images (Go, Node, Caddy, distroless, Alpine for Postfix).
+  - package-ecosystem: docker
+    directories: [/, /deploy/postfix]
+    schedule: { interval: weekly }
+    target-branch: develop
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: develop

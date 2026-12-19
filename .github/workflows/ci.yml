@@ -81,22 +81,56 @@ jobs:
             docker buildx build --load --target "$t" -t "tempora/$t:ci" .
           done
           docker buildx build --load -t tempora/postfix:ci deploy/postfix
-      # Our own images (distroless Go) must have zero fixable HIGH/CRITICAL
-      # findings. Third-party-based images (Caddy, Alpine/Postfix) are
-      # reported but not yet blocking — tracked in CHECKLIST.md (Phase 9).
-      - name: Scan Tempora images (blocking)
+      # Every image must have zero fixable HIGH/CRITICAL findings and the
+      # configuration no HIGH/CRITICAL misconfigurations, except entries in
+      # .trivyignore.yaml (each with a reason and an expiry date).
+      - name: Scan images (Trivy, blocking)
         run: |
-          for img in api mailer; do
+          for img in api mailer web postfix; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-              aquasec/trivy:0.67.2 image --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "tempora/$img:ci"
+              -v "$PWD/.trivyignore.yaml:/.trivyignore.yaml:ro" \
+              aquasec/trivy:0.67.2 image --ignorefile /.trivyignore.yaml \
+              --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "tempora/$img:ci"
           done
-      - name: Scan third-party-based images (report only)
-        run: |
-          for img in web postfix; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-              aquasec/trivy:0.67.2 image --severity CRITICAL,HIGH --ignore-unfixed --exit-code 0 "tempora/$img:ci"
-          done
-      - name: Scan configuration (Trivy)
+      - name: Scan configuration (Trivy, blocking)
         run: |
           docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.67.2 \
-            config --severity CRITICAL,HIGH --exit-code 0 /src
+            config --ignorefile /src/.trivyignore.yaml --severity CRITICAL,HIGH --exit-code 1 /src
+      # Run the built images as a stack and test it from the outside.
+      - name: Start the stack
+        run: |
+          cat > .env <<'EOF'
+          TEMPORA_VERSION=ci
+          TEMPORA_SITE_ADDRESS=:8080
+          TEMPORA_HTTP_PORT=8088
+          TEMPORA_HTTPS_PORT=8443
+          TEMPORA_SMTP_PORT=2525
+          TEMPORA_PREVIEW_PORT=8089
+          TEMPORA_PREVIEW_SITE_ADDRESS=:8090
+          TEMPORA_APP_ORIGIN=http://localhost:8088
+          TEMPORA_PREVIEW_ORIGIN=http://127.0.0.1:8089
+          TEMPORA_DOMAINS=ci.tempora.test
+          TEMPORA_DOMAIN_HEALTH_CHECKS=false
+          TEMPORA_COOKIE_SECURE=false
+          EOF
+          sh deploy/scripts/generate-secrets.sh secrets
+          docker compose --env-file .env --env-file deploy/profiles/2gb.env up -d --no-build --wait --wait-timeout 180
+      - name: Smoke and security checks
+        run: TEMPORA_HTTP_PORT=8088 TEMPORA_SMTP_PORT=2525 sh deploy/scripts/smoke.sh
+      # Passive OWASP ZAP scan. Warnings not accepted in
+      # deploy/zap/baseline-rules.tsv fail the job.
+      - name: DAST (OWASP ZAP baseline)
+        run: |
+          mkdir -p zap && chmod 777 zap && cp deploy/zap/baseline-rules.tsv zap/
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:8088 -j -m 3 -c baseline-rules.tsv -r zap-report.html
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap/zap-report.html
+          if-no-files-found: ignore
+      - name: Stack logs
+        if: failure()
+        run: docker compose --env-file .env --env-file deploy/profiles/2gb.env logs --tail 200

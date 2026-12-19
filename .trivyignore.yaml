@@ -1,0 +1,26 @@
+# Accepted image findings. Every entry expires, after which CI fails again
+# until the finding is re-reviewed. See docs/SECURITY_REVIEW.md.
+vulnerabilities:
+  - id: CVE-2026-124747
+    paths: []
+    statement: >-
+      busybox, busybox-binsh, ssl_client in the Alpine-based web (Caddy) and
+      postfix images. The fixed packages were not yet published in the
+      Alpine 3.24/3.25 repositories when checked on 2026-12-19; both images
+      run apk upgrade at build time and pick the fix up once released.
+    expired_at: 2027-01-19
+  - id: CVE-2026-38754
+    paths: []
+    statement: >-
+      busybox, busybox-binsh, ssl_client in the Alpine 3.24-based web
+      (Caddy) image; same situation as CVE-2026-124747.
+    expired_at: 2027-01-19
+misconfigurations:
+  - id: AVD-DS-0002
+    paths: [deploy/postfix/Dockerfile]
+    statement: >-
+      The Postfix master process must start as root to bind port 25 and then
+      runs its daemons as the unprivileged postfix user. docker-compose.yml
+      drops all capabilities and adds back only the ones Postfix needs, with
+      no-new-privileges.
+    expired_at: 2027-12-31
