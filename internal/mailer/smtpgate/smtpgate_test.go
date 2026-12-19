@@ -76,6 +76,39 @@ func TestNetstrings(t *testing.T) {
 	}
 }
 
+// endless yields the same byte forever and counts what was read.
+type endless struct {
+	b    byte
+	read int
+}
+
+func (e *endless) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = e.b
+	}
+	e.read += len(p)
+	return len(p), nil
+}
+
+func TestReadersAreBoundedOnEndlessInput(t *testing.T) {
+	for _, b := range []byte{'1', 'a'} {
+		src := &endless{b: b}
+		if _, err := readNetstring(bufio.NewReaderSize(src, 16)); err == nil {
+			t.Fatalf("netstring of endless %q accepted", b)
+		}
+		if src.read > 64 {
+			t.Errorf("netstring reader consumed %d bytes of an endless prefix", src.read)
+		}
+	}
+	src := &endless{b: 'x'}
+	if _, err := readPolicyRequest(bufio.NewReaderSize(src, maxPolicyLine+2)); err == nil {
+		t.Fatal("endless policy line accepted")
+	}
+	if src.read > 2*maxPolicyLine {
+		t.Errorf("policy reader consumed %d bytes of an endless line", src.read)
+	}
+}
+
 func TestSocketmapLookups(t *testing.T) {
 	api := newAPI()
 	h := &SocketmapHandler{Resolver: NewResolver(api, time.Minute, time.Second), Logger: discard()}

@@ -27,13 +27,25 @@ const (
 const maxNetstring = 100000 // limit from the protocol specification
 
 func readNetstring(r *bufio.Reader) (string, error) {
-	lenStr, err := r.ReadString(':')
-	if err != nil {
-		return "", err
+	// Read the length prefix a byte at a time so input without a ':' can
+	// never be buffered beyond the 6 digits that maxNetstring needs.
+	var digits []byte
+	for {
+		c, err := r.ReadByte()
+		if err != nil {
+			return "", err
+		}
+		if c == ':' {
+			break
+		}
+		if c < '0' || c > '9' || len(digits) >= 6 {
+			return "", fmt.Errorf("invalid netstring length %q", append(digits, c))
+		}
+		digits = append(digits, c)
 	}
-	n, err := strconv.Atoi(strings.TrimSuffix(lenStr, ":"))
-	if err != nil || n < 0 || n > maxNetstring || len(lenStr) > 7 {
-		return "", fmt.Errorf("invalid netstring length %q", lenStr)
+	n, err := strconv.Atoi(string(digits))
+	if err != nil || n > maxNetstring {
+		return "", fmt.Errorf("invalid netstring length %q", digits)
 	}
 	buf := make([]byte, n+1)
 	if _, err := io.ReadFull(r, buf); err != nil {

@@ -54,14 +54,16 @@ type policyState struct {
 func readPolicyRequest(r *bufio.Reader) (map[string]string, error) {
 	attrs := map[string]string{}
 	for {
-		line, err := r.ReadString('\n')
+		// ReadSlice is bounded by the reader's buffer (maxPolicyLine+2), so
+		// an endless line cannot grow memory before the length check.
+		raw, err := r.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) || len(raw) > maxPolicyLine {
+			return nil, errors.New("policy attribute too long")
+		}
 		if err != nil {
 			return nil, err
 		}
-		if len(line) > maxPolicyLine {
-			return nil, errors.New("policy attribute too long")
-		}
-		line = strings.TrimRight(line, "\r\n")
+		line := strings.TrimRight(string(raw), "\r\n")
 		if line == "" {
 			return attrs, nil
 		}
