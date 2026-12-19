@@ -108,3 +108,11 @@ logs: ## Follow logs from all services
 .PHONY: smoke
 smoke: ## Probe a running stack's health endpoints
 	@sh deploy/scripts/smoke.sh
+
+.PHONY: e2e
+e2e: ## End-to-end browser tests on an isolated stack built from the current images (make images first)
+	cd tests/e2e && npm ci && sh stack.sh up && npx playwright test; status=$$?; sh stack.sh down >/dev/null; exit $$status
+
+.PHONY: load
+load: ## Load, throughput and queue-recovery tests on an isolated stack (about 20 minutes)
+	sh tests/load/run.sh
