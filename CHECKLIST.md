@@ -27,7 +27,7 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - [x] CI workflow (validated with actionlint; **not yet executed on GitHub**)
 
 ### Open items carried forward
-- [ ] **Security (Phase 9):** Trivy reports HIGH findings in third-party layers — Caddy 2.11.9 upstream binary (Go stdlib 1.27.3, `golang.org/x/net`, `klauspost/compress`) and Alpine busybox/ssl_client in web and postfix images. Plan: build Caddy from source with a patched Go toolchain; re-evaluate busybox. CI blocks on our own images, reports these.
+- [x] **Security (Phase 9):** Trivy HIGH findings in third-party layers. Caddy is now rebuilt from source with the current Go toolchain and patched `x/net`/`compress` (10 findings cleared); busybox fixes are not yet published by Alpine (dated exception in `.trivyignore.yaml`). All image scans now block CI.
 - [ ] CI run on GitHub after first push
 
 ## Phase 3 — Database and mailbox foundation ✅
@@ -70,7 +70,7 @@ A box is ticked only when working behaviour has been verified, not when code mer
 ### Notes
 - Postfix recipient/domain validation and per-domain size enforcement were wired in Phase 5.
 - Admin web UI/API for domains arrives with admin authentication (Phase 8), on the same services.
-- STARTTLS certificate checks arrive with Postfix TLS configuration (deployment phase).
+- STARTTLS certificate checks arrive with Postfix TLS configuration (deployment phase). Postfix STARTTLS support was added in Phase 9.
 
 ## Phase 5 — Real email infrastructure ✅
 - [x] Postfix validates domains and recipients live via the mailer's socketmap; unknown → 550 5.1.1, lookup failure → 451 (fail closed)
@@ -88,7 +88,7 @@ A box is ticked only when working behaviour has been verified, not when code mer
 
 ### Notes
 - Reception from the internet needs a public server, port 25 and MX records: deployment phase.
-- STARTTLS, SPF/DKIM/DMARC verdicts on inbound mail and spam scoring are not implemented yet (planned with deployment and security hardening).
+- STARTTLS is available since Phase 9 (enabled by mounting a certificate). SPF/DKIM/DMARC verdicts on inbound mail and spam scoring are not implemented.
 - HTML bodies are stored but only shown by the isolated preview origin (Phase 7).
 
 ## Phase 6 — Frontend ✅
@@ -146,7 +146,24 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - SMTP activity is measured from Postfix's recipient checks and policy requests; Postfix does not report connections.
 - In-memory counters restart with their service. TOTP codes are not replay-tracked within their 30-second window. Backups are on the same host until copied off. Message size limits remain environment-only (enforced by Postfix at startup).
 - The admin console was tested with jsdom and the API with curl; it was not viewed in a real browser in this session.
-## Phase 9 — Security and privacy
+## Phase 9 — Security and privacy ✅
+- [x] Threat model: assets, trust boundaries, attack surface, threats and controls, privacy controls, deployment checklist (`docs/SECURITY.md`)
+- [x] Security review report with classified findings, fixes and tool results (`docs/SECURITY_REVIEW.md`): 0 critical, 0 high, 2 medium (fixed), 9 low (5 fixed, 4 accepted), 8 informational
+- [x] Rate limiting: limiters tiered per IPv6 /48 (16× client allowance) so /64 rotation cannot multiply limits or fill the table; throttled, opportunistic sweeps
+- [x] Mailbox credentials and access controls reviewed (256-bit tokens, HMAC storage, cookie attributes, ownership checks on every path); new injection and traversal regression tests
+- [x] Admin sign-in: single-use authenticator codes (replay refused); locked accounts take the same time as real checks
+- [x] Email processing: bounded socketmap and policy reads; existing MIME, size, idempotency and queue limits reviewed
+- [x] Attachments: files that can run code are flagged in the viewer (no virus scanning; documented)
+- [x] Preview isolation and retention re-verified by the existing test suites
+- [x] SMTP STARTTLS (opportunistic, TLS 1.2+, strong ciphers) enabled by mounting a certificate; verified in Docker with a test certificate (TLS 1.3; 1.0/1.1 refused)
+- [x] Operational security: `Via` header removed; Dependabot for Go, npm, images and actions; Caddy rebuilt with patched dependencies; all Trivy image and config scans blocking with dated, reasoned exceptions
+- [x] DAST: OWASP ZAP baseline (64 pass, 0 fail, 4 reviewed warnings) and `smoke.sh` security checks (relay, unknown recipient, VRFY, admin auth, headers, CSRF) run against the stack in CI
+- [x] Gates: Go race tests, golangci-lint (0), govulncheck (none), web tests (41), npm audit (0), gitleaks (none), Trivy (4 images, config), ZAP, smoke 20/20
+
+### Notes
+- Accepted residual risks (details in SECURITY_REVIEW.md): large IPv4 botnets can still fill limiter tables (bounded, fail closed); log age bounded by size, not time; base images pinned by tag; admin console on the public origin (allowlist recommended); no virus scanning; inbound SPF/DKIM/DMARC not shown yet.
+- A real certificate for the MX hostname, the firewall and time-based log rotation are deployment steps.
+- CI's new DAST job runs for the first time with this merge.
 ## Phase 10 — Testing
 ## Phase 11 — Optimisation and database readiness
 ## Phase 12 — Documentation
