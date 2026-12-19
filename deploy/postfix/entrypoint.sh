@@ -31,5 +31,25 @@ postconf -e "myhostname = ${TEMPORA_MX_HOSTNAME}" \
             "smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unauth_destination, reject_unlisted_recipient, check_policy_service inet:${m}:10026" \
             "smtpd_end_of_data_restrictions = check_policy_service inet:${m}:10026"
 
+# Opportunistic STARTTLS when a certificate is mounted (TEMPORA_SMTP_TLS_DIR
+# in compose). Senders may still deliver without TLS: inbound MX TLS cannot
+# be mandatory without refusing legitimate mail.
+tls_dir=/etc/postfix/tls
+if [ -s "$tls_dir/fullchain.pem" ] && [ -s "$tls_dir/privkey.pem" ]; then
+  postconf -e "smtpd_tls_chain_files = $tls_dir/privkey.pem, $tls_dir/fullchain.pem" \
+              "smtpd_tls_security_level = may" \
+              "smtpd_tls_protocols = >=TLSv1.2" \
+              "smtpd_tls_mandatory_protocols = >=TLSv1.2" \
+              "smtpd_tls_ciphers = high" \
+              "smtpd_tls_exclude_ciphers = aNULL, MD5, RC4, 3DES" \
+              "tls_preempt_cipherlist = yes" \
+              "smtpd_tls_received_header = no" \
+              "smtpd_tls_loglevel = 0"
+  echo "STARTTLS enabled with the certificate in $tls_dir"
+else
+  postconf -e "smtpd_tls_security_level = none"
+  echo "STARTTLS disabled: no certificate in $tls_dir (see docs/SECURITY.md)"
+fi
+
 postfix check
 exec postfix start-fg

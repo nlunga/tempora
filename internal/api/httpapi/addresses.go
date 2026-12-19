@@ -46,8 +46,8 @@ func (a *api) writeMailbox(w http.ResponseWriter, r *http.Request, status int, m
 // presents for it. On failure it writes the response and returns ok=false.
 // Not-found, wrong-credential and deleted mailboxes are indistinguishable.
 func (a *api) authorize(w http.ResponseWriter, r *http.Request, id string) (mailbox.Mailbox, string, bool) {
-	clientKey := a.clientIP.Key(r)
-	if a.authFailures.Exhausted(clientKey) {
+	k := a.clientIP.Keys(r)
+	if a.authFailures.Exhausted(k.Client, k.Network) {
 		a.metrics.rateLimit(limiterAuth)
 		tooMany(w, r, time.Minute, "Too many failed attempts. Please wait and try again.")
 		return mailbox.Mailbox{}, "", false
@@ -61,7 +61,7 @@ func (a *api) authorize(w http.ResponseWriter, r *http.Request, id string) (mail
 		a.cookies.clear(w, id)
 		httpx.Error(w, r, http.StatusGone, "mailbox_expired", "This mailbox has expired.")
 	case errors.Is(err, mailbox.ErrNotFound):
-		a.authFailures.Allow(clientKey)
+		a.authFailures.Allow(k.Client, k.Network)
 		a.metrics.authFailure()
 		if present {
 			a.cookies.clear(w, id)

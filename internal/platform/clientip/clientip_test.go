@@ -68,6 +68,28 @@ func TestKeyIsOpaqueAndGroupsIPv6Slash64(t *testing.T) {
 	}
 }
 
+func TestKeysGroupIPv6Networks(t *testing.T) {
+	r, _ := New("")
+	keys := func(remote string) ClientKeys {
+		q := httptest.NewRequest("GET", "/", nil)
+		q.RemoteAddr = remote
+		return r.Keys(q)
+	}
+	a, b := keys("[2001:db8:1:2::1]:1"), keys("[2001:db8:1:ff::1]:1")
+	if a.Client == b.Client || a.Network != b.Network || a.Network == "" {
+		t.Fatalf("different /64s in one /48 must share only the network key: %+v %+v", a, b)
+	}
+	if keys("[2001:db8:2::1]:1").Network == a.Network {
+		t.Error("different /48s must differ")
+	}
+	if a.Network == a.Client || strings.Contains(a.Network, "2001") {
+		t.Errorf("network key must be opaque and distinct: %+v", a)
+	}
+	if v4 := keys("203.0.113.9:1"); v4.Network != "" || v4.Client == "" {
+		t.Errorf("IPv4 clients have no network key: %+v", v4)
+	}
+}
+
 func TestNewRejectsBadCIDR(t *testing.T) {
 	if _, err := New("10.0.0.0/8, nope"); err == nil {
 		t.Fatal("expected error")

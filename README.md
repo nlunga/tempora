@@ -76,6 +76,8 @@ CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 | [API_REFERENCE.md](docs/API_REFERENCE.md) | Public and administration API (spec: [api/openapi.yaml](api/openapi.yaml)) |
 | [DATABASE.md](docs/DATABASE.md) | Schema, indexes, retention |
 | [EMAIL_PIPELINE.md](docs/EMAIL_PIPELINE.md) | Receiving mail: guarantees, limits, queue operations, recovery |
+| [SECURITY.md](docs/SECURITY.md) | Threat model, controls, privacy, secure deployment checklist, security tooling |
+| [SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Phase 9 security review: classified findings, fixes, tool results |
 | [EMAIL_PREVIEW_SECURITY.md](docs/EMAIL_PREVIEW_SECURITY.md) | HTML email isolation: preview origin, tickets, sanitiser, CSP, sandbox |
 | [ADMIN_MANUAL.md](docs/ADMIN_MANUAL.md) | Administrator accounts, MFA, the `/admin` console, runtime settings, emergency procedures |
 | [MONITORING.md](docs/MONITORING.md) | Metrics, alerts and webhook, Prometheus endpoints, backups and restore |

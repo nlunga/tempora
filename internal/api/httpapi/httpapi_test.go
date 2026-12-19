@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -441,6 +442,25 @@ func TestRateLimitBehindTrustedProxy(t *testing.T) {
 	expect(t, proxy.do(t, "POST", "/api/v1/addresses", nil, via("203.0.113.1")), 201, "")
 	expect(t, proxy.do(t, "POST", "/api/v1/addresses", nil, via("203.0.113.1")), 429, "rate_limited")
 	expect(t, proxy.do(t, "POST", "/api/v1/addresses", nil, via("203.0.113.2")), 201, "")
+}
+
+func TestIPv6PrefixRotationDoesNotBypassCreateLimit(t *testing.T) {
+	l := testLimits()
+	l.CreatePerHour, l.CreateBurst = 1, 1
+	s := newServer(t, false, l)
+	created := 0
+	// One subscriber rotating through /64s of the same /48.
+	for i := 0; i < 64; i++ {
+		b := s.browser(fmt.Sprintf("[2001:db8:7:%x::1]", i))
+		if r := b.do(t, "POST", "/api/v1/addresses", nil); r.Code == 201 {
+			created++
+		}
+	}
+	if created != networkFactor {
+		t.Fatalf("created %d addresses from one /48, want the network allowance %d", created, networkFactor)
+	}
+	// Another network is unaffected.
+	s.browser("[2001:db8:8::1]").create(t)
 }
 
 func TestPerClientMailboxLimit(t *testing.T) {

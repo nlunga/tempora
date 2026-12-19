@@ -68,9 +68,10 @@ machine with `nc -v mx.example.net 25`; a `220` banner means it works.
 
 ## 4. TLS certificate (recommended)
 
-Senders use STARTTLS when the server offers it. Tempora's Postfix will
-present a certificate for `mx.example.net` once TLS is configured (deployment
-phase). Notes:
+Senders use STARTTLS when the server offers it. Tempora's Postfix offers
+STARTTLS once a certificate for `mx.example.net` is placed in
+`secrets/smtp-tls/` as `fullchain.pem` and `privkey.pem` (see
+[SECURITY.md](SECURITY.md#deployment-checklist)). Notes:
 
 - The certificate must cover the MX hostname, not the receiving domains.
 - Most senders accept any certificate in opportunistic mode. A valid,

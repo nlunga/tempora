@@ -1,8 +1,9 @@
 import {
-  ArrowLeft, Download, File, FileArchive, FileImage, FileText, MailX, PackageX, RotateCcw, ShieldCheck, Trash2,
+  ArrowLeft, Download, File, FileArchive, FileImage, FileText, MailX, PackageX, RotateCcw, ShieldCheck, Trash2, TriangleAlert,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, api, type Attachment, type Message } from '../lib/api'
+import { canRunCode } from '../lib/attachments'
 import { formatBytes, formatDateTime, senderLabel } from '../lib/format'
 import { linkify } from '../lib/linkify'
 import { errorMessage } from '../state/mailboxes'
@@ -19,15 +20,22 @@ function FileIcon({ type }: { type: string }) {
 }
 
 function AttachmentItem({ a }: { a: Attachment }) {
+  const risky = canRunCode(a.filename)
   return (
     <li>
       <a
         href={api.attachmentUrl(a.id)}
         download={a.filename}
-        className="group flex items-center gap-3 rounded-xl border border-line bg-surface p-3 transition hover:border-brand-300 hover:shadow-xs dark:hover:border-brand-700"
+        className={`group flex items-center gap-3 rounded-xl border bg-surface p-3 transition hover:shadow-xs ${
+          risky ? 'border-warning/50 hover:border-warning' : 'border-line hover:border-brand-300 dark:hover:border-brand-700'
+        }`}
       >
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-300">
-          <FileIcon type={a.content_type} />
+        <span
+          className={`grid size-10 shrink-0 place-items-center rounded-lg ${
+            risky ? 'bg-warning/10 text-warning' : 'bg-brand-500/10 text-brand-600 dark:text-brand-300'
+          }`}
+        >
+          {risky ? <TriangleAlert className="size-5" aria-hidden /> : <FileIcon type={a.content_type} />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-fg">{a.filename}</span>
@@ -35,6 +43,7 @@ function AttachmentItem({ a }: { a: Attachment }) {
             {formatBytes(a.size_bytes)}
             {a.is_inline && ' · inline image'}
           </span>
+          {risky && <span className="block text-xs font-medium text-warning">Can run programs on your device. Open only if you trust the sender.</span>}
         </span>
         <Download className="size-4 text-fg-subtle transition group-hover:text-brand-500" aria-label={`Download ${a.filename}`} />
       </a>

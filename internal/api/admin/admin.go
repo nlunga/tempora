@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nlunga/tempora/internal/platform/ids"
@@ -113,12 +114,18 @@ type Service struct {
 	sealer *sealer // nil when TEMPORA_ADMIN_KEY is not configured
 	hasher *hasher
 	now    func() time.Time
+
+	// usedSteps holds the last TOTP time step accepted per user, so a code
+	// cannot be replayed within its validity window. In memory: after a
+	// restart a code seen in the previous 90 seconds could be reused once.
+	stepsMu   sync.Mutex
+	usedSteps map[string]uint64
 }
 
 // New returns a service. key (TEMPORA_ADMIN_KEY) seals TOTP secrets; it
 // may be empty, in which case MFA cannot be enabled or verified.
 func New(store Store, audit Auditor, cfg Config, key string) (*Service, error) {
-	s := &Service{store: store, audit: audit, cfg: cfg, hasher: newHasher(), now: time.Now}
+	s := &Service{store: store, audit: audit, cfg: cfg, hasher: newHasher(), now: time.Now, usedSteps: map[string]uint64{}}
 	if key != "" {
 		sl, err := newSealer(key)
 		if err != nil {
@@ -326,6 +333,9 @@ func (s *Service) Login(ctx context.Context, username, password, code string) (s
 		return "", User{}, err
 	}
 	if u.LockedUntil != nil && now.Before(*u.LockedUntil) {
+		// Same work as a real check: timing must not single out accounts
+		// that exist (and are locked).
+		s.hasher.verifyDummy(ctx, password)
 		return "", User{}, ErrLocked
 	}
 	ok, err := s.hasher.verify(ctx, u.PasswordHash, password)
@@ -346,7 +356,8 @@ func (s *Service) Login(ctx context.Context, username, password, code string) (s
 		if err != nil {
 			return "", User{}, fmt.Errorf("open totp secret: %w", err)
 		}
-		if !totpVerify(secret, code, now) {
+		step, ok := totpVerify(secret, code, now)
+		if !ok || !s.consumeStep(u.ID, step) {
 			return "", User{}, s.fail(ctx, u, now)
 		}
 	}
@@ -363,6 +374,18 @@ func (s *Service) Login(ctx context.Context, username, password, code string) (s
 	_, _ = s.store.DeleteExpiredAdminSessions(ctx, now)
 	u.LastLoginAt = &now
 	return token, u.User, s.audit.Record(ctx, u.Username, "admin.login", "", map[string]any{"mfa": u.TOTPSecret != nil})
+}
+
+// consumeStep records step as used for userID, refusing it if that step or
+// a later one was already accepted (a replayed or older code).
+func (s *Service) consumeStep(userID string, step uint64) bool {
+	s.stepsMu.Lock()
+	defer s.stepsMu.Unlock()
+	if last, seen := s.usedSteps[userID]; seen && step <= last {
+		return false
+	}
+	s.usedSteps[userID] = step
+	return true
 }
 
 func (s *Service) fail(ctx context.Context, u StoredUser, now time.Time) error {

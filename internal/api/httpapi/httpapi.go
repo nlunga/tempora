@@ -96,10 +96,14 @@ type api struct {
 	runtime       RuntimeSettings
 	metrics       *Metrics
 	now           func() time.Time
-	createLimit   *ratelimit.Limiter
-	apiLimit      *ratelimit.Limiter
-	authFailures  *ratelimit.Limiter
+	createLimit   *ratelimit.Tiered
+	apiLimit      *ratelimit.Tiered
+	authFailures  *ratelimit.Tiered
 }
+
+// networkFactor is how many clients' allowance an IPv6 /48 gets in total
+// (one subscriber's network, often shared by a household or office).
+const networkFactor = 16
 
 // Public returns the handler for the public API.
 func Public(d Deps) http.Handler {
@@ -111,9 +115,10 @@ func Public(d Deps) http.Handler {
 		previews: d.Previews, previewOrigin: d.PreviewOrigin,
 		clientIP: d.ClientIP, cookies: cookieJar{secure: d.SecureCookie}, limits: d.Limits,
 		runtime: d.Runtime, metrics: d.Metrics, now: d.Now,
-		createLimit:  ratelimit.New(d.Limits.CreatePerHour, time.Hour, d.Limits.CreateBurst, d.Limits.MaxTrackedClients),
-		apiLimit:     ratelimit.New(d.Limits.APIPerMinute, time.Minute, d.Limits.APIPerMinute, d.Limits.MaxTrackedClients),
-		authFailures: ratelimit.New(d.Limits.AuthFailuresPerMinute, time.Minute, d.Limits.AuthFailuresPerMinute, d.Limits.MaxTrackedClients),
+		createLimit: ratelimit.NewTiered(d.Limits.CreatePerHour, time.Hour, d.Limits.CreateBurst, d.Limits.MaxTrackedClients, networkFactor),
+		apiLimit:    ratelimit.NewTiered(d.Limits.APIPerMinute, time.Minute, d.Limits.APIPerMinute, d.Limits.MaxTrackedClients, networkFactor),
+		authFailures: ratelimit.NewTiered(d.Limits.AuthFailuresPerMinute, time.Minute, d.Limits.AuthFailuresPerMinute,
+			d.Limits.MaxTrackedClients, networkFactor),
 	}
 
 	mux := http.NewServeMux()
@@ -128,7 +133,7 @@ func Public(d Deps) http.Handler {
 	if d.Admin != nil {
 		perMin := max(1, d.Admin.LoginPerMinute)
 		adm := &adminAPI{api: a, d: *d.Admin,
-			loginLimit: ratelimit.New(perMin, time.Minute, perMin, d.Limits.MaxTrackedClients)}
+			loginLimit: ratelimit.NewTiered(perMin, time.Minute, perMin, d.Limits.MaxTrackedClients, networkFactor)}
 		for _, rt := range adm.routes() {
 			mux.Handle(rt.pattern, a.limit(a.apiLimit, limiterAPI, rt.handler))
 		}

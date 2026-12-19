@@ -26,6 +26,26 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -o /out/bin/ ./cmd/... \
  && mkdir -p /out/data /out/backups
 
+# ---------- Caddy, rebuilt with the current Go toolchain ----------
+# The official binary is built with the Go release and dependencies of its
+# release day; rebuilding the same Caddy version with today's Go and patched
+# x/net and compress picks up their security fixes (Trivy scans the result).
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS caddy-build
+ARG CADDY_VERSION
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /caddy
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    printf '%s\n' 'package main' \
+      'import (' '	caddycmd "github.com/caddyserver/caddy/v2/cmd"' '	_ "github.com/caddyserver/caddy/v2/modules/standard"' ')' \
+      'func main() { caddycmd.Main() }' > main.go \
+ && go mod init tempora/caddy \
+ && go get github.com/caddyserver/caddy/v2@v${CADDY_VERSION} \
+      golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 \
+ && go mod tidy \
+ && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/caddy . \
+ && /out/caddy version >/dev/null 2>&1 || [ "$TARGETARCH" != "$(go env GOARCH)" ]
+
 # ---------- Core backend ----------
 FROM gcr.io/distroless/static-debian12:nonroot AS api
 COPY --from=go-build /out/bin/tempora-api /usr/local/bin/tempora-api
@@ -61,12 +81,12 @@ RUN VITE_TEMPORA_ABUSE_EMAIL="$TEMPORA_ABUSE_EMAIL" npm run build
 
 # ---------- Frontend + reverse proxy (Caddy, non-root, high ports) ----------
 FROM caddy:${CADDY_VERSION}-alpine AS web
-# The upstream binary carries a cap_net_bind_service file capability, which
-# the kernel refuses to exec under no-new-privileges + cap_drop ALL. Caddy
-# binds unprivileged ports here, so copy the binary to drop the xattr.
 RUN apk upgrade --no-cache && apk del --no-cache curl \
- && cp /usr/bin/caddy /usr/bin/caddy.nocap && mv -f /usr/bin/caddy.nocap /usr/bin/caddy \
  && mkdir -p /data /config && chown -R 65532:65532 /data /config
+# Our rebuilt binary replaces the upstream one. It carries no file
+# capability (the upstream cap_net_bind_service xattr cannot be exec'd under
+# no-new-privileges + cap_drop ALL); Caddy binds unprivileged ports here.
+COPY --from=caddy-build /out/caddy /usr/bin/caddy
 COPY deploy/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=web-build /web/dist /srv
 USER 65532:65532
