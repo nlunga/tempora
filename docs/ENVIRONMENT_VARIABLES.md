@@ -82,8 +82,10 @@ see [ADMIN_MANUAL.md](ADMIN_MANUAL.md#runtime-settings).
 See [MONITORING.md](MONITORING.md) for what each alert means.
 
 **Client identity for rate limits:** the client is the IPv4 address or IPv6
-/64, reduced to an HMAC under a per-process random key. Raw IPs are never
-stored or logged.
+/64, reduced to an HMAC under a per-process random key. IPv6 clients are
+also limited per /48, at 16 times the per-client allowance, so rotating
+through the /64s of one network does not multiply the limits. Raw IPs are
+never stored or logged.
 
 | `TEMPORA_MAILBOX_PREVIOUS_KEY_FILE` / `TEMPORA_MAILBOX_PREVIOUS_KEY` | — | Optional previous key, still accepted for verification during rotation. |
 | `TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION` | — | Version of the previous key (must be below the current version). |
@@ -134,6 +136,7 @@ this from one `.env` entry each.
 |---|---|---|
 | `TEMPORA_MX_HOSTNAME` | `localhost` | SMTP hostname (banner/HELO). Must match your MX target. |
 | `TEMPORA_MAILER_HOST` | `mailer` | Host name of tempora-mailer on the `mail` network. |
+| `TEMPORA_SMTP_TLS_DIR` (compose) | `./secrets/smtp-tls` | Host directory mounted at `/etc/postfix/tls`. When it contains `fullchain.pem` and `privkey.pem`, Postfix offers STARTTLS (TLS 1.2+, strong ciphers, opportunistic); otherwise STARTTLS is off. |
 
 ## docker compose / deployment (`.env`)
 

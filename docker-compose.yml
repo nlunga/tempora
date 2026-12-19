@@ -175,6 +175,8 @@ services:
       - "${TEMPORA_SMTP_PORT:-25}:25"
     volumes:
       - postfix_spool:/var/spool/postfix
+      # Optional STARTTLS certificate (fullchain.pem + privkey.pem).
+      - ${TEMPORA_SMTP_TLS_DIR:-./secrets/smtp-tls}:/etc/postfix/tls:ro
     networks: [edge, mail]
     stop_grace_period: 30s
     deploy:
