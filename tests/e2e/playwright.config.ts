@@ -9,7 +9,13 @@ export default defineConfig({
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,
   retries: 0,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }], ['json', { outputFile: 'test-results/results.json' }]],
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+    ['json', { outputFile: 'test-results/results.json' }],
+    // In CI, each failure also becomes an annotation on the commit.
+    ...(process.env.CI ? [['github'] as ['github']] : []),
+  ],
   use: {
     baseURL: APP_ORIGIN,
     trace: 'retain-on-failure',
