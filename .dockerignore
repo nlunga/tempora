@@ -4,7 +4,9 @@
 .env.*
 secrets
 data
-docs
+# docs/ is rendered into the web image (/docs pages); the raw test
+# evidence is not.
+docs/test-evidence
 tests
 bin
 web/node_modules

@@ -18,7 +18,6 @@ const TITLES: Record<string, string> = {
   privacy: 'Privacy policy',
   terms: 'Terms of service',
   abuse: 'Report abuse',
-  docs: 'Documentation',
   'not-found': 'Page not found',
 }
 
@@ -59,7 +58,7 @@ export default function App() {
             {route.name === 'privacy' && <Privacy />}
             {route.name === 'terms' && <Terms />}
             {route.name === 'abuse' && <Abuse />}
-            {route.name === 'docs' && <Docs />}
+            {route.name === 'docs' && <Docs slug={route.slug} />}
             {route.name === 'not-found' && <NotFound />}
           </Suspense>
         </main>

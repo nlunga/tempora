@@ -214,6 +214,53 @@
   .prose-tm td {
     @apply border-b border-line py-2 pr-4 align-top;
   }
+  /* Rendered documentation (pages/Docs.tsx): deeper headings, images,
+     wide tables and diagrams. */
+  .prose-tm h4 {
+    @apply mt-5 mb-2 text-sm font-semibold text-fg;
+  }
+  .prose-tm :is(h2, h3, h4)[id] {
+    @apply scroll-mt-24;
+  }
+  .prose-tm h2:first-child {
+    @apply mt-0;
+  }
+  .prose-tm ul ul, .prose-tm ol ol, .prose-tm ul ol, .prose-tm ol ul {
+    @apply mt-1 mb-0;
+  }
+  .prose-tm li > p {
+    @apply mb-1;
+  }
+  .prose-tm blockquote {
+    @apply mb-4 border-l-2 border-brand-300 pl-4 dark:border-brand-700;
+  }
+  .prose-tm hr {
+    @apply my-8 border-line;
+  }
+  .prose-tm img {
+    @apply my-4 h-auto max-w-full rounded-xl border border-line;
+  }
+  .prose-tm .doc-table {
+    @apply mb-4 overflow-x-auto;
+  }
+  .prose-tm .doc-table table {
+    @apply mb-0;
+  }
+  .prose-tm .doc-diagram {
+    @apply my-6;
+  }
+  .prose-tm .doc-diagram-scroll {
+    @apply overflow-x-auto rounded-xl border border-line bg-white p-3;
+  }
+  .prose-tm .doc-diagram img {
+    @apply mx-auto my-0 block max-w-none rounded-none border-0;
+  }
+  .prose-tm .doc-diagram summary {
+    @apply mt-2 cursor-pointer text-sm text-fg-subtle hover:text-fg;
+  }
+  .prose-tm .doc-diagram pre {
+    @apply mt-2;
+  }
 }
 
 /* Decorative page backdrop: soft brand glows and a faint grid. */

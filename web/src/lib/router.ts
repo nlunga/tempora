@@ -9,7 +9,7 @@ export type Route =
   | { name: 'privacy' }
   | { name: 'terms' }
   | { name: 'abuse' }
-  | { name: 'docs' }
+  | { name: 'docs'; slug: string }
   | { name: 'not-found' }
   | { name: 'admin'; tab: AdminTab }
 
@@ -30,12 +30,15 @@ export function matchRoute(pathname: string): Route {
     case '/abuse':
       return { name: 'abuse' }
     case '/docs':
-      return { name: 'docs' }
+      return { name: 'docs', slug: '' }
     case '/admin':
       return { name: 'admin', tab: 'overview' }
   }
   const a = /^\/admin\/([a-z]+)$/.exec(path)
   if (a && (ADMIN_TABS as string[]).includes(a[1])) return { name: 'admin', tab: a[1] as AdminTab }
+  // Document slugs come from file names: /docs/deployment, /docs/diagrams/cleanup-lifecycle.
+  const d = /^\/docs\/([a-z0-9-]+(?:\/[a-z0-9-]+)?)$/.exec(path)
+  if (d) return { name: 'docs', slug: d[1] }
   const m = /^\/message\/([^/]+)$/.exec(path)
   if (m && ID.test(m[1])) return { name: 'message', messageId: m[1] }
   return { name: 'not-found' }

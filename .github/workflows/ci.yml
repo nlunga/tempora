@@ -53,6 +53,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # Every documentation diagram has its pre-rendered SVG and no SVG is
+      # left over (the build itself fails on broken links and missing SVGs).
+      - run: npm run docs:diagrams -- --check
       - run: npm run build
       - name: Dependency audit (production deps)
         run: npm audit --omit=dev --audit-level=high

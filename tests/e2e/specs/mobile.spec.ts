@@ -25,3 +25,17 @@ test('mobile layout: no horizontal scroll, menu, read and go back', async ({ pag
   await page.getByRole('button', { name: 'Inbox', exact: true }).click()
   await expect(inbox(page).getByText(subject)).toBeVisible()
 })
+
+test('mobile documentation: document list and no horizontal scroll', async ({ page }) => {
+  await page.goto('/docs/environment-variables')
+  await expect(page.getByRole('heading', { level: 1, name: 'Environment variables' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+
+  const list = page.locator('#docs-nav-list')
+  await expect(list).toBeHidden()
+  await page.getByRole('button', { name: 'All documents' }).click()
+  await expect(list).toBeVisible()
+  await list.getByRole('link', { name: 'Frequently asked questions' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Frequently asked questions' })).toBeVisible()
+  await expect(list).toBeHidden()
+})
