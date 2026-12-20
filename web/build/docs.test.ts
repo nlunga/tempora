@@ -110,6 +110,11 @@ describe('renderDocs', () => {
     )
   })
 
+  it('rejects private IPv4 addresses, which scanners report as leaks', () => {
+    const r = repo({ 'docs/GUIDE.md': '# Guide\n\nAllow `10.8.0.0/24` and 192.0.2.7.\n\n```\nhost 192.168.1.20\n```\n' })
+    expect(() => renderDocs(r)).toThrow(/2 problem\(s\)[\s\S]*GUIDE\.md:3: private IPv4 address 10\.8\.0\.0[\s\S]*GUIDE\.md:6: private IPv4 address 192\.168\.1\.20/)
+  })
+
   it('can skip the check of source files outside docs/ (container build)', () => {
     const r = repo({ 'docs/GUIDE.md': '# Guide\n\n[c](../deploy/missing.sh) [d](../deploy/)\n' })
     const html = renderDocs(r, { checkSourceLinks: false }).pages.get('guide')!.html.join('')

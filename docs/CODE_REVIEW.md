@@ -74,10 +74,12 @@ reported a serious violation on every light page at every width.
 
 Serving `docs/` at `/docs` made the documentation part of the scanned
 site. ZAP's "Private IP disclosure" rule flagged two example allowlists
-(`10.8.0.0/24`, `10.0.0.0/8`), failing CI.
+that used private RFC 1918 ranges, failing CI.
 
 **Remediation:** examples use documentation ranges (RFC 5737). The rule
-stays enabled, because it also catches real leaks.
+stays enabled, because it also catches real leaks, and the docs build
+now rejects private IPv4 addresses in any served page. (This report
+itself first quoted the old examples and failed CI the same way.)
 **Verification:** local baseline scan with CI's rules: 1 warning before,
 0 after (three runs). See also P13-I1.
 

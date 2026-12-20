@@ -36,6 +36,7 @@ export type DocSet = { pages: Map<string, DocPage>; nav: NavGroup[] }
 export type Diagram = { file: string; source: string; hash: string }
 
 const ASSET = '\u0000asset\u0000'
+const PRIVATE_IPV4 = /\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b/
 const IMAGE = /\.(png|jpe?g|gif|svg|webp)$/i
 
 /** Repository-relative paths of the Markdown files that become pages. */
@@ -240,7 +241,15 @@ export function renderDocs(root: string, { checkSourceLinks = true }: RenderOpti
       },
     })
 
-    const html = (marked.parse(readFileSync(path.join(root, file), 'utf8'), { async: false }) as string)
+    const source = readFileSync(path.join(root, file), 'utf8')
+    // The site serves these pages, so security scanners read them: a
+    // private address in an example looks like an internal-address leak
+    // (ZAP rule 2 fails CI). Examples use RFC 5737 ranges instead.
+    for (const [i, line] of source.split('\n').entries()) {
+      const ip = PRIVATE_IPV4.exec(line)
+      if (ip) errors.push(`${file}:${i + 1}: private IPv4 address ${ip[0]}; use a documentation range (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24)`)
+    }
+    const html = (marked.parse(source, { async: false }) as string)
       .replace(/<table>/g, '<div class="doc-table"><table>')
       .replace(/<\/table>/g, '</table></div>')
     if (!title) errors.push(`${file}: no "# " title`)
