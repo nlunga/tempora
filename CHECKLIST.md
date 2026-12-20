@@ -191,6 +191,20 @@ A box is ticked only when working behaviour has been verified, not when code mer
 ### Open items carried forward
 - Benchmarks ran on Docker Desktop (Apple M3 Pro); not repeated on a Linux VPS. SMTP through Docker Desktop's port forwarder stalled some connections at the 1gb process limit; not tested on Linux.
 - Live streams and heavy polling were not measured at the same time; Caddy's per-stream memory is not measured.
-- Mailbox key rotation is not wired into compose (Phase 12). Frontend coverage is not measured.
-## Phase 12 — Documentation
+- Mailbox key rotation is not wired into compose (done in Phase 12). Frontend coverage is not measured.
+## Phase 12 — Documentation ✅
+- [x] Documentation index (`docs/README.md`) and every PART 19 document: installation, deployment (all 20 topics), configuration, environment variables, database (with migrations), email infrastructure, domain management, API reference, security, threat model, preview security, backup and restore, maintenance, monitoring, troubleshooting, performance, testing, contributing, changelog, user manual, admin manual, FAQ, PostgreSQL migration
+- [x] 19 real screenshots captured with Playwright from the running stack (`tests/e2e/docs/`), reviewed one by one; used in the user and admin manuals
+- [x] 12 Mermaid diagrams in `docs/diagrams/`; all 18 diagrams in the docs render with mermaid-cli (`test-evidence/phase-12/diagrams-render.txt`)
+- [x] Full backup and restore scripts (`deploy/scripts/backup.sh`, `restore.sh`), tested end to end including a new-server restore with secrets (`test-evidence/phase-12/backup-restore.txt`)
+- [x] Mailbox key rotation wired into compose (previous-key secret, versions; empty file = no previous key), tested end to end: old mailboxes keep working during rotation and answer 404 once the previous key is removed
+- [x] Documented commands tested where practical: local install, smoke test, admin CLI, migrate, backup/restore, key rotation, metrics endpoints, configuration validation, the missing-secret upgrade error; host steps (VPS, ufw, Docker install, public DNS, certbot) marked untested
+- [x] Fixed on the way: mobile inbox overflow (found in the screenshots; e2e check added and shown to fail without the fix); docs that said Postfix retries lost queue mail, that TOTP codes could be replayed, and suggested an AAAA record although Postfix listens on IPv4 only; orphaned rows in ENVIRONMENT_VARIABLES.md
+- [x] Link check: 234 relative links and anchors resolve
+- [x] Gates: Go race tests, golangci-lint (0), govulncheck (none), web 41 tests, build, npm audit (0), gitleaks (only ignored load-test results), e2e 20/20 on 2 CPUs
+
+### Notes
+- Upgrade: run `make secrets` once to create the empty `secrets/mailbox_previous_key`; Compose refuses to start without it.
+- Verified: an older release starts against a newer schema without error, so rollbacks across a migration require restoring the pre-update backup (documented; not changed in code).
+- The Prometheus scrape example and running behind another reverse proxy are documented but not tested.
 ## Phase 13 — Final review
