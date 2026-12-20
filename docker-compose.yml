@@ -89,6 +89,11 @@ services:
       TEMPORA_API_DATA_DIR: /data
       TEMPORA_API_DB_READ_CONNS: ${TEMPORA_API_DB_READ_CONNS:-4}
       TEMPORA_MAILBOX_KEY_FILE: /run/secrets/mailbox_key
+      # Key rotation (docs/MAINTENANCE.md): the previous key file stays
+      # empty except while credentials issued under it are still valid.
+      TEMPORA_MAILBOX_KEY_VERSION: ${TEMPORA_MAILBOX_KEY_VERSION:-1}
+      TEMPORA_MAILBOX_PREVIOUS_KEY_FILE: /run/secrets/mailbox_previous_key
+      TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION: ${TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION:-0}
       TEMPORA_SMTP_MESSAGE_SIZE_LIMIT: ${TEMPORA_SMTP_MESSAGE_SIZE_LIMIT:-10485760}
       TEMPORA_MAX_ATTACHMENT_BYTES: ${TEMPORA_MAX_ATTACHMENT_BYTES:-10485760}
       TEMPORA_MAX_ATTACHMENTS: ${TEMPORA_MAX_ATTACHMENTS:-20}
@@ -138,7 +143,7 @@ services:
       TEMPORA_BACKUP_INTERVAL: ${TEMPORA_BACKUP_INTERVAL:-24h}
       TEMPORA_BACKUP_KEEP: ${TEMPORA_BACKUP_KEEP:-7}
       GOMEMLIMIT: ${TEMPORA_API_GOMEMLIMIT:-200MiB}
-    secrets: [internal_token, mailbox_key, admin_key]
+    secrets: [internal_token, mailbox_key, mailbox_previous_key, admin_key]
     volumes:
       - api_data:/data
       # Database backups. Same host: copy them elsewhere (docs/ADMIN_MANUAL.md).
@@ -242,5 +247,7 @@ secrets:
     file: ${TEMPORA_SECRETS_DIR:-./secrets}/internal_token
   mailbox_key:
     file: ${TEMPORA_SECRETS_DIR:-./secrets}/mailbox_key
+  mailbox_previous_key:
+    file: ${TEMPORA_SECRETS_DIR:-./secrets}/mailbox_previous_key
   admin_key:
     file: ${TEMPORA_SECRETS_DIR:-./secrets}/admin_key

@@ -110,11 +110,19 @@ func (l *Loader) OneOf(key, def string, allowed ...string) string {
 }
 
 // OptionalSecret is like Secret but returns "" without error when unset.
+// An empty secret file also counts as unset, so a deployment can always
+// mount the file (Docker secrets must exist) and fill it only when needed.
 func (l *Loader) OptionalSecret(key string, minLen int) string {
-	_, hasFile := l.raw(key + "_FILE")
+	path, hasFile := l.raw(key + "_FILE")
 	_, hasVal := l.raw(key)
 	if !hasFile && !hasVal {
 		return ""
+	}
+	if hasFile {
+		b, err := os.ReadFile(filepath.Clean(path)) //nolint:gosec // G304: trusted operator config
+		if err == nil && strings.TrimSpace(string(b)) == "" {
+			return ""
+		}
 	}
 	return l.Secret(key, minLen)
 }
