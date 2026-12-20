@@ -130,9 +130,29 @@ jobs:
       # deploy/zap/baseline-rules.tsv fail the job.
       - name: DAST (OWASP ZAP baseline)
         run: |
+          set -o pipefail
           mkdir -p zap && chmod 777 zap && cp deploy/zap/baseline-rules.tsv zap/
           docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t http://localhost:8088 -j -m 3 -c baseline-rules.tsv -r zap-report.html
+            zap-baseline.py -t http://localhost:8088 -j -m 3 -c baseline-rules.tsv -r zap-report.html | tee zap/zap-output.txt
+      # Annotations can be read by anyone with access to the repository,
+      # unlike job logs and artifacts; put the warnings there.
+      - name: Report ZAP findings
+        if: failure()
+        run: |
+          [ -f zap/zap-output.txt ] || exit 0
+          python3 - <<'PY'
+          import re
+          lines = open('zap/zap-output.txt').read().splitlines()
+          keep, take = [], 0
+          for line in lines:
+              if re.match(r'(WARN|FAIL)-(NEW|INPROG): \D', line):
+                  take = 6
+              if take:
+                  keep.append(line.strip())
+                  take -= 1
+          msg = '\n'.join(keep[:60]) or 'no WARN/FAIL lines found in the ZAP output'
+          print('::error title=ZAP findings::' + msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
+          PY
       - name: Upload ZAP report
         if: always()
         uses: actions/upload-artifact@v4
