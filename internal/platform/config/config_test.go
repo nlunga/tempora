@@ -96,3 +96,26 @@ func TestOptionalSecret(t *testing.T) {
 		t.Fatal("present-but-short optional secret must be rejected")
 	}
 }
+
+func TestOptionalSecretEmptyFileIsUnset(t *testing.T) {
+	dir := t.TempDir()
+	empty, full := filepath.Join(dir, "empty"), filepath.Join(dir, "full")
+	if err := os.WriteFile(empty, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(strings.Repeat("k", 40)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := NewWithLookup(lookup(map[string]string{"A_FILE": empty, "B_FILE": full, "C_FILE": filepath.Join(dir, "missing")}))
+	if got := l.OptionalSecret("A", 32); got != "" || l.Err() != nil {
+		t.Fatalf("empty file: %q %v", got, l.Err())
+	}
+	if got := l.OptionalSecret("B", 32); got != strings.Repeat("k", 40) || l.Err() != nil {
+		t.Fatalf("filled file: %q %v", got, l.Err())
+	}
+	// A configured file that cannot be read is still an error.
+	l.OptionalSecret("C", 32)
+	if l.Err() == nil {
+		t.Fatal("missing secret file must be reported")
+	}
+}

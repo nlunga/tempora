@@ -26,6 +26,14 @@ gen internal_token
 gen mailbox_key
 gen admin_key
 
+# Previous mailbox key, used only while rotating the mailbox key
+# (docs/MAINTENANCE.md). Empty means no rotation in progress.
+if [ ! -e "$dir/mailbox_previous_key" ]; then
+  : > "$dir/mailbox_previous_key"
+  chmod 0444 "$dir/mailbox_previous_key"
+  echo "created  $dir/mailbox_previous_key (empty)"
+fi
+
 # Optional SMTP STARTTLS certificate: put fullchain.pem and privkey.pem here
 # (see docs/SECURITY.md). Postfix offers STARTTLS only when both exist.
 mkdir -p "$dir/smtp-tls"

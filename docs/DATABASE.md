@@ -233,8 +233,57 @@ rejected on use and purged whenever an administrator signs in.
 ## Backups
 
 The API writes consistent snapshots of this database with `VACUUM INTO`
-on a dedicated connection, on a schedule and on demand. See
-[MONITORING.md](MONITORING.md#backups) for files, retention and restore.
+on a dedicated connection, on a schedule and on demand. Files, full
+backups with attachments and secrets, and restores are in
+[BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md).
+
+## Migrations
+
+Each database has its own numbered, embedded SQL migrations, applied with
+[goose](https://github.com/pressly/goose):
+
+| Database | Directory | Current version |
+|---|---|---|
+| Core (`tempora-api`) | `internal/api/store/sqlite/migrations/` | 6 |
+| Queue (`tempora-mailer`) | `internal/mailer/queue/migrations/` | 3 |
+
+**Applying.** Both services apply pending migrations at startup, before
+serving, so an update needs no separate step. To apply them without
+starting the server (for example to check a restored backup):
+
+```sh
+docker compose exec api tempora-api migrate
+# {"level":"INFO","msg":"database ready","schema_version":6}
+```
+
+**Checking.** `/api/v1/ready` fails while core migrations are pending, and
+the console's *Database and storage* panel shows the schema version
+(`schema v6`). goose records applied versions in `goose_db_version` in each
+database.
+
+**Writing one.** Add the next number in the directory (`00007_name.sql`)
+with `-- +goose Up` and `-- +goose Down` sections:
+
+- Follow the portability conventions above (TEXT IDs, INTEGER timestamps,
+  STRICT tables, no SQLite-only features), so the PostgreSQL check keeps
+  passing (`sh tests/postgres/check.sh`).
+- Write a working `Down`. `TestMigrationsRoundTrip` applies every
+  migration, rolls all back and applies them again, for both databases.
+- Keep a migration compatible with the previous release where you can
+  (add columns and indexes; avoid renames and drops in the same release
+  that stops using them), because rolling back the code does not roll
+  back the schema.
+- Document new tables and columns in this file.
+
+**Rolling back.** Down migrations exist for tests and development; there
+is no command to run them in production. An older release starts against
+a newer schema without an error (verified), so rolling back across a
+migration means restoring the backup taken before the update
+([MAINTENANCE.md](MAINTENANCE.md#rolling-back)).
+
+**Moving to PostgreSQL** is planned, not supported:
+[POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) and
+[diagrams/postgresql-migration.md](diagrams/postgresql-migration.md).
 
 ## Queue database (`tempora-mailer`)
 

@@ -25,7 +25,14 @@ history or the process list:
 printf '%s\n' "$PASSWORD" | docker compose exec -T api tempora-api admin users add alice --role=admin --password-stdin
 ```
 
-Then open `https://<your site>/admin` and sign in.
+Then open `https://<your site>/admin` and sign in. With MFA enabled, the
+console asks for the six-digit code after the password.
+
+![The admin sign-in page](screenshots/12-admin-sign-in.png)
+
+The screenshots in this manual are real captures from a test installation
+(`sh tests/e2e/docs/capture.sh`), which uses the test domains
+`alpha.e2e.test` and `beta.e2e.test`.
 
 **Upgrading from an earlier phase:** Docker Compose refuses to start
 without `secrets/admin_key`. Run `make secrets` once; it creates only the
@@ -105,6 +112,69 @@ The overview refreshes every 30 seconds. Counters held in memory (traffic,
 latency, mail flow) restart from zero when a service restarts. Database
 figures do not.
 
+### Overview: health and monitoring
+
+![The admin overview](screenshots/13-admin-overview.png)
+
+| Panel | Read it as | Act when |
+|---|---|---|
+| **Alerts** | Conditions currently outside their thresholds, with recent history | Anything is listed: each alert names its cause ([MONITORING.md](MONITORING.md#alerts)) |
+| **Service health** | Readiness of the database and migrations, whether addresses can be created, active mailboxes, stored messages, live streams, receiving domains, mailboxes expired by the retention worker | A dot is red, or *Domains receiving* is 0 |
+| **API traffic and abuse** | Requests and server-error rate (5 min), latency p50/p95, addresses created, rate-limited requests, failed mailbox authorizations, admin sign-in failures | Errors above zero persist; rate limiting or failed authorizations jump (see *Abuse controls* below) |
+| **Mail flow** (SMTP and queue) | Whether Postfix accepts connections and the mailer reaches the API; recipients accepted and refused as unknown; messages delivered and their p95 time to storage; failures and retries; queue depth; failed jobs kept for recovery | *SMTP unavailable* for more than 30 s after a start, queue depth stays above 0, failed jobs appear ([EMAIL_INFRASTRUCTURE.md](EMAIL_INFRASTRUCTURE.md#operating-the-queue)) |
+| **Database and storage** | Database size (with WAL) and schema version, write waits (lock contention), attachment count and size, free disk space, internal errors | Disk free below 20% (the alert fires at 10%), write waits climbing steadily |
+| **Backups** | Last successful backup, its file and size, schedule and files kept | It is older than a day, or shows an error |
+
+SMTP activity is measured as the recipient checks and policy requests that
+Postfix makes to the mailer, because Postfix itself reports nothing to
+Tempora. Everything on this page is also available as Prometheus metrics
+([MONITORING.md](MONITORING.md#prometheus-metrics)).
+
+### Domains: management and verification
+
+![The domains page](screenshots/14-admin-domains.png)
+
+| Column or control | Meaning |
+|---|---|
+| **Health** | Result of the latest DNS check: `healthy`, `degraded`, `failing` or `unknown` (checks off or not yet run) |
+| **Active** | Off: no new addresses on this domain; existing ones keep working |
+| **Selectable** | Whether visitors can pick it from the domain list |
+| **Accepts mail** | Off: Postfix rejects mail for it within 30 seconds |
+| **Addresses** | Active addresses on the domain |
+| **Last mail** | When mail last arrived for it |
+| **Check DNS** | Runs the health check now and shows each finding |
+| Bin icon | Removes the domain, only when no address record references it |
+
+To add a domain: type it and choose **Add domain**, then create its MX
+record ([DNS_SETUP.md](DNS_SETUP.md)) and use **Check DNS** until it reports
+`healthy`. A `failing` domain never receives new addresses; a `degraded`
+one only when no healthy domain is available. The health worker re-checks
+every domain every 15 minutes and records each status change in the audit
+log. Weights, per-domain size limits and the preferred domain are set with
+the CLI ([DOMAIN_MANAGEMENT.md](DOMAIN_MANAGEMENT.md)). The screenshot
+shows `unknown` because the test installation has health checks off.
+
+### Settings
+
+![The settings page](screenshots/15-admin-settings.png)
+
+The top three panels are runtime settings (next section). **Set in the
+server environment** lists limits that need a restart to change: the admin
+network restriction, rate limits, attachment and message sizes, and how
+long ended-mailbox records are kept.
+
+### Activity: audit history and recent errors
+
+![The activity page](screenshots/16-admin-activity.png)
+
+The audit history lists every administrative change with actor, action,
+target and details; filter it by actor or action prefix (for example
+`domain.`). Below it are the latest warnings and errors from the API and
+the mail service, so most problems can be diagnosed without shell access.
+The screenshot shows a real startup message: the mailer checked Postfix
+before Postfix was listening, which resolves at the next check 30 seconds
+later.
+
 ## Runtime settings
 
 These take effect immediately, without a restart, and are stored in the
@@ -119,7 +189,7 @@ administrator changes them, and again after **Revert to defaults**
 | Maximum lifetime | `TEMPORA_MAILBOX_MAX_LIFETIME` | ≥ lifetime, ≤ 30 days |
 | Extensions per mailbox | `TEMPORA_MAILBOX_MAX_EXTENSIONS` | 0 – 100 |
 | Active addresses per browser | `TEMPORA_MAILBOX_MAX_PER_CLIENT` | 1 – 20 |
-| Visitor domain choice, rotation strategy, preferred domain | `TEMPORA_DOMAIN_*` | see [DOMAINS.md](DOMAINS.md) |
+| Visitor domain choice, rotation strategy, preferred domain | `TEMPORA_DOMAIN_*` | see [DOMAIN_MANAGEMENT.md](DOMAIN_MANAGEMENT.md) |
 
 New lifetimes apply to new addresses and to later extensions. They never
 shorten an existing mailbox's expiry.
@@ -134,6 +204,46 @@ tempora-api mailboxes settings --reset
 Message and attachment size limits, rate limits and retention stay in the
 environment (the Settings page lists them). Postfix and the mailer enforce
 the message size limit at startup, so changing it needs a restart.
+
+## Abuse controls
+
+| Control | Where | Effect |
+|---|---|---|
+| Address generation switch | *Settings*, or `mailboxes settings --generation=false` | Stops all new addresses; existing mailboxes keep working |
+| Per-client creation limit | `TEMPORA_RATE_CREATE_PER_HOUR`, `TEMPORA_RATE_CREATE_BURST` | Refuses creation with `429` beyond the limit |
+| Active addresses per browser | *Settings* | Caps how many addresses one browser holds at once |
+| General API limit | `TEMPORA_RATE_API_PER_MINUTE` | Caps requests per client |
+| Failed authorization limit | `TEMPORA_RATE_AUTH_FAILURES_PER_MINUTE` | Blocks clients that guess mailbox credentials |
+| Per-domain switches | *Domains* | Take a misused or blocklisted domain out of rotation, or stop its mail |
+| SMTP limits | Postfix (per client: 10 concurrent connections, 30 connections, 60 messages and 120 recipients per minute) | Slows mail floods |
+
+Watch *Rate limited*, *Failed mailbox auth* and *Unknown recipients* on the
+overview; the `abuse.auth_failures` and `smtp.rejections` alerts fire on
+spikes. Clients are identified by an HMAC of their IPv4 address or IPv6
+/64, never stored raw.
+
+## Retention settings
+
+| Data | Kept | Setting |
+|---|---|---|
+| Mailbox | Its lifetime (runtime setting) | *Settings* |
+| Messages and attachments | Until the mailbox ends | — |
+| Ended-mailbox records (address only, no content) | 30 days | `TEMPORA_MAILBOX_TOMBSTONE_RETENTION` |
+| Finished queue jobs | 24 hours | `TEMPORA_MAILER_JOB_RETENTION` |
+| Failed queue jobs | 72 hours | `TEMPORA_MAILER_FAILED_RETENTION` |
+| Domain health history | 90 days | `TEMPORA_DOMAIN_HEALTH_HISTORY` |
+| Database backups | Newest 7 | `TEMPORA_BACKUP_KEEP` |
+
+The retention worker runs every minute; *Expired (since start)* on the
+overview counts its work. Lifecycle diagram:
+[diagrams/cleanup-lifecycle.md](diagrams/cleanup-lifecycle.md).
+
+## Alerts
+
+Alerts appear at the top of the overview and are logged. To receive them
+elsewhere, set `TEMPORA_ALERT_WEBHOOK_URL` to an endpoint that accepts a
+JSON POST; each firing and resolution is sent there. Rules and thresholds
+(`TEMPORA_ALERT_*`) are listed in [MONITORING.md](MONITORING.md#alerts).
 
 ## Emergency procedures
 
@@ -155,6 +265,12 @@ recorded by the health worker. Passwords, codes, tokens, mailbox
 credentials and message content never appear. View the log under
 *Activity*, or with `tempora-api audit [--limit n]`.
 
-## Backups
+## Backup and restore
 
-See [MONITORING.md](MONITORING.md#backups).
+The API snapshots the database every day (*Backups* panel; **Back up now**
+takes one immediately). Those snapshots stay on the server. For recovery
+from losing the server, an operator with shell access runs
+`deploy/scripts/backup.sh`, which also saves attachments, secrets and
+configuration, and keeps the archive elsewhere. Restoring uses
+`deploy/scripts/restore.sh`. Both are described in
+[BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md).

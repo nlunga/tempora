@@ -1,7 +1,27 @@
-# Email pipeline
+# Email infrastructure
 
 How Tempora receives email, what it guarantees, and how to operate and
-recover it. The design rationale is in [ARCHITECTURE.md](ARCHITECTURE.md#email-flow-implemented-in-phase-5).
+recover it. Tempora only receives: it sends no mail, relays nothing and
+never bounces after accepting a message. DNS for receiving domains is in
+[DNS_SETUP.md](DNS_SETUP.md); diagrams:
+[email receiving flow](diagrams/email-receiving-flow.md),
+[message processing](diagrams/message-processing.md).
+
+## Components and ports
+
+| Component | Listens on | Network | Role |
+|---|---|---|---|
+| Postfix (`postfix` container) | `:25` (published), IPv4 only | `edge`, `mail` | SMTP with senders, limits, TLS |
+| tempora-mailer socketmap | `mailer:10025` | `mail` | Is this domain ours? Is this recipient live? |
+| tempora-mailer policy service | `mailer:10026` | `mail` | Size checks at RCPT and end of DATA |
+| tempora-mailer LMTP | `mailer:10024` | `mail` | Receives accepted messages from Postfix |
+| tempora-mailer status | `mailer:8082` | `core` | Health, queue and traffic for the API (token required) |
+| tempora-api internal API | `api:8081` | `core` | Recipient lookups and message ingest (token required) |
+
+Postfix's configuration is `deploy/postfix/main.cf`, adjusted at startup
+by `deploy/postfix/entrypoint.sh` (hostname, size limit, process limit,
+limit exceptions, STARTTLS). Local delivery, relaying and all outbound
+transports are disabled there. The design rationale is in [ARCHITECTURE.md](ARCHITECTURE.md#email-flow-implemented-in-phase-5).
 
 ## Path of a message
 

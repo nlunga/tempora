@@ -1,0 +1,41 @@
+# deploy/scripts/backup.sh and restore.sh on a throwaway stack (tests/e2e/stack.sh, project tempora-bk)
+# 2026-12-20T08:05Z, Docker 28.0.4
+
+== stack up
+mailbox A nndwg698vwvc@alpha.e2e.test
+attachment sha256 before: 344b94ae99ccd862ffaa6c8628149e7e088c2c9e329ff4e134c53b97984923e7
+== backup
+-rw-------@ 8796
+  tempora-backup/
+  tempora-backup/secrets/
+  tempora-backup/MANIFEST
+  tempora-backup/tempora.db
+  tempora-backup/env
+  tempora-backup/attachments/
+  tempora-backup/secrets/admin_key
+  tempora-backup/secrets/mailbox_previous_key
+  tempora-backup/secrets/mailbox_key
+  tempora-backup/secrets/internal_token
+  tempora-backup/secrets/smtp-tls/
+== changes after the backup
+message deleted: inbox total 0, attachment HTTP 404
+mailbox B created: HTTP 200
+== restore
+created_at=2026-12-20T08:04:35Z
+snapshot=tempora-20261220T080434.450Z.db
+attachment_files=1
+env_included=yes
+restore: done
+inbox A total: 1
+attachment sha256 after:  344b94ae99ccd862ffaa6c8628149e7e088c2c9e329ff4e134c53b97984923e7
+attachment identical: yes
+mailbox B after restore: HTTP 404 (expected 404: created after the backup)
+== restore --with-secrets after the secrets are replaced (new-server case)
+mailbox A with a different mailbox key: HTTP 404 (expected 404)
+mailbox A after restoring secrets: HTTP 200 (expected 200)
+previous secrets kept aside: yes
+== smoke
+ok    inbox denied without cookie
+ok    mailbox deleted
+== down
+done

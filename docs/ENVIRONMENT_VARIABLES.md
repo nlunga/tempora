@@ -29,6 +29,8 @@ local development.
 | `TEMPORA_API_DB_READ_CONNS` | `4` | Read-only connection pool size (1–64). |
 | `TEMPORA_MAILBOX_KEY_FILE` / `TEMPORA_MAILBOX_KEY` | — (required) | HMAC key for hashing mailbox access tokens (≥ 32 chars). Changing it invalidates existing mailboxes unless rotated (below). |
 | `TEMPORA_MAILBOX_KEY_VERSION` | `1` | Version recorded with new credentials. Increase when rotating the key. |
+| `TEMPORA_MAILBOX_PREVIOUS_KEY_FILE` / `TEMPORA_MAILBOX_PREVIOUS_KEY` | — (empty file: none) | Previous key, still accepted for verification during a rotation. |
+| `TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION` | `0` in compose | Version of the previous key (below the current version). Used only when a previous key is set. |
 | `TEMPORA_DOMAINS` | — | Comma-separated receiving domains created on startup if missing. Existing domains are never modified. |
 | `TEMPORA_DOMAIN_USER_SELECTION` | `true` | Allow visitors to choose a domain (default; `domains settings` can override). |
 | `TEMPORA_DOMAIN_STRATEGY` | `least_recently_used` | Automatic assignment: `least_recently_used`, `weighted_random` or `preferred`. |
@@ -87,16 +89,10 @@ also limited per /48, at 16 times the per-client allowance, so rotating
 through the /64s of one network does not multiply the limits. Raw IPs are
 never stored or logged.
 
-| `TEMPORA_MAILBOX_PREVIOUS_KEY_FILE` / `TEMPORA_MAILBOX_PREVIOUS_KEY` | — | Optional previous key, still accepted for verification during rotation. |
-| `TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION` | — | Version of the previous key (must be below the current version). |
-
-**Rotating the mailbox key without logging anyone out:**
-1. Move the current key to `TEMPORA_MAILBOX_PREVIOUS_KEY_FILE` and set
-   `TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION` to its version.
-2. Put a new key in `TEMPORA_MAILBOX_KEY_FILE` and increment
-   `TEMPORA_MAILBOX_KEY_VERSION`. Restart `api`.
-3. Once `TEMPORA_MAILBOX_MAX_LIFETIME` has passed, every credential using the
-   old key has expired. Remove the previous key and restart.
+An empty previous-key file means no previous key. `make secrets` creates
+`secrets/mailbox_previous_key` empty, and `docker-compose.yml` mounts it, so
+rotation needs no compose changes. The procedure is in
+[MAINTENANCE.md](MAINTENANCE.md#rotating-the-mailbox-key).
 
 ## Message limits (shared by Postfix, tempora-mailer and tempora-api)
 
@@ -134,7 +130,7 @@ this from one `.env` entry each.
 
 | Variable | Default | Description |
 |---|---|---|
-| `TEMPORA_MX_HOSTNAME` | `localhost` | SMTP hostname (banner/HELO). Must match your MX target. |
+| `TEMPORA_MX_HOSTNAME` | `localhost` | SMTP hostname (banner/HELO). Must match your MX target. With compose it also becomes `TEMPORA_DOMAIN_EXPECTED_MX` unless that is set, so set a full domain name: the API refuses to start with `TEMPORA_DOMAIN_EXPECTED_MX: invalid domain name "localhost"`. |
 | `TEMPORA_MAILER_HOST` | `mailer` | Host name of tempora-mailer on the `mail` network. |
 | `TEMPORA_SMTP_TLS_DIR` (compose) | `./secrets/smtp-tls` | Host directory mounted at `/etc/postfix/tls`. When it contains `fullchain.pem` and `privkey.pem`, Postfix offers STARTTLS (TLS 1.2+, strong ciphers, opportunistic); otherwise STARTTLS is off. |
 | `TEMPORA_SMTP_LIMIT_EXCEPTIONS` | — | Networks (CIDR, space or comma separated) exempt from Postfix's per-client limits: 10 concurrent connections, 30 connections, 60 messages and 120 recipients per minute. Use for a trusted relay or a load-test generator; never for the open internet in production. |
@@ -143,10 +139,9 @@ With Docker Compose, the operational settings in this document (limits,
 lifetimes, alerts, retention, admin sessions, worker counts) can be set in
 `.env`; `docker-compose.yml` passes them to their container, and an empty
 value means the default shown here. Listen addresses and data paths are
-fixed by the container layout. Mailbox key rotation
-(`TEMPORA_MAILBOX_PREVIOUS_KEY*`, `TEMPORA_MAILBOX_KEY_VERSION`) is not yet
-wired into the compose file and requires adding the previous key as a
-secret by hand.
+fixed by the container layout. `TEMPORA_MAILBOX_KEY_VERSION` and
+`TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION` are passed to the api; the key files
+are Docker secrets.
 
 ## docker compose / deployment (`.env`)
 

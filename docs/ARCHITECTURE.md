@@ -1,8 +1,9 @@
 # Tempora architecture
 
-This document records the architecture approved in Phase 1. Sections marked
-*(planned)* describe design that later phases implement; everything else
-exists in the repository today.
+This document records the architecture approved in Phase 1 and how each
+phase implemented it. Everything described here exists in the repository.
+Diagrams of each part are in [diagrams/](diagrams/README.md); deployment is
+in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Principles
 
@@ -80,7 +81,11 @@ reconnects automatically.
   services also serve `GET /internal/v1/metrics` (Prometheus text) behind
   the token. The mailer still never depends on the API for anything but
   recipient checks and ingest.
-- For multi-host deployments, add mTLS between hosts *(documented in Phase 12)*.
+- The internal traffic stays on Docker networks of one host and is not
+  encrypted. Running the mailer on another host is possible because it
+  reaches the API only over HTTP, but it is not packaged or tested; it
+  would need TLS (ideally mutual TLS) between the hosts in addition to the
+  service token.
 
 ## Networks and exposure
 
@@ -170,7 +175,7 @@ sequenceDiagram
 ```
 
 Delivery guarantees, limits, failure handling and operator recovery are in
-[EMAIL_PIPELINE.md](EMAIL_PIPELINE.md).
+[EMAIL_INFRASTRUCTURE.md](EMAIL_INFRASTRUCTURE.md).
 
 ## Mailbox authorization (implemented in Phase 3)
 

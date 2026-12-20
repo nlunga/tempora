@@ -12,8 +12,14 @@ test('mobile layout: no horizontal scroll, menu, read and go back', async ({ pag
   await page.getByRole('button', { name: 'Close menu' }).click()
 
   const subject = unique('Mobile')
-  await sendMail({ to: address, subject, text: 'Read on a phone.' })
-  await inbox(page).getByText(subject).click({ timeout: 30_000 })
+  await sendMail({ to: address, subject, text: `Read on a phone. ${'A long first line that the list must truncate. '.repeat(4)}` })
+  await expect(inbox(page).getByText(subject)).toBeVisible({ timeout: 30_000 })
+  // A long snippet is truncated inside the card instead of widening the list
+  // (the card hides overflow, so the page itself would not scroll).
+  const card = await page.getByRole('region', { name: 'Inbox' }).boundingBox()
+  const search = await page.getByLabel('Search messages').boundingBox()
+  expect(search!.x + search!.width).toBeLessThanOrEqual(card!.x + card!.width)
+  await inbox(page).getByText(subject).click()
   await expect(page.getByRole('article').getByText('Read on a phone.')).toBeVisible()
   // On narrow screens the message replaces the list; "Inbox" goes back.
   await page.getByRole('button', { name: 'Inbox', exact: true }).click()

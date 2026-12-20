@@ -50,11 +50,14 @@ mail.example.    3600  IN  MX  10  mx.example.net.
 
 ```
 mx.example.net.   3600  IN  A     203.0.113.10
-mx.example.net.   3600  IN  AAAA  2001:db8::10    ; only if IPv6 port 25 works
+mx.example.net.   3600  IN  AAAA  2001:db8::10    ; only if Postfix listens on IPv6 (not by default)
 ```
 
 - Publish AAAA **only** if the server accepts SMTP on IPv6. Otherwise senders
   that try IPv6 first fail and have to retry over IPv4, which delays mail.
+  Tempora's Postfix listens on IPv4 only (`inet_protocols = ipv4` in
+  `deploy/postfix/main.cf`), so with the shipped configuration publish an
+  A record only.
 - Set `TEMPORA_DOMAIN_PUBLIC_IPS=203.0.113.10,2001:db8::10` and the health
   check will confirm the MX hostname resolves to this server.
 
