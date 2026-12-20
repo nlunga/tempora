@@ -1,0 +1,1291 @@
+openapi: 3.1.0
+info:
+  title: Tempora API
+  version: 1.0.0
+  description: |
+    Public REST API used by the Tempora web application.
+
+    ## Authentication
+    Each mailbox has its own access credential, issued once when the mailbox is
+    created and stored by the browser in an `HttpOnly`, `Secure`,
+    `SameSite=Strict` cookie named `__Host-tm_<mailboxId>`. The credential never
+    appears in a response body or URL. Every mailbox, inbox and message
+    operation checks the cookie belonging to the mailbox that owns the resource.
+
+    Requests that fail authorization — unknown IDs, missing or wrong
+    credentials, deleted mailboxes — all return the same `404` so that
+    resources cannot be discovered. A caller holding the correct credential
+    for a mailbox that has expired receives `410 mailbox_expired`.
+
+    ## CSRF protection
+    Every `POST`, `PUT`, `PATCH` and `DELETE` request must send the header
+    `X-Tempora-Request: 1`. Cross-origin and cross-site requests are rejected.
+
+    ## Errors
+    All errors share one envelope: `{"error": {"code", "message", "request_id"}}`.
+    `code` is stable and machine-readable; `message` is safe to show to users.
+
+    ## Rate limits
+    Limits apply per client (IPv4 address or IPv6 /64). Exceeding one returns
+    `429 rate_limited` with a `Retry-After` header.
+servers:
+  - url: /api/v1
+tags:
+  - name: System
+    description: Liveness and readiness probes.
+  - name: Domains
+    description: Receiving domains available to visitors.
+  - name: Addresses
+    description: Temporary mailbox lifecycle.
+  - name: Inbox
+    description: Listing and bulk management of a mailbox's messages.
+  - name: Messages
+    description: Individual messages.
+  - name: Administration
+    description: |
+      Administrator console API (accounts are created with the
+      `tempora-api admin users` CLI). Viewer accounts may read everything;
+      only the admin role may make changes. Every change is audited.
+  - name: Live updates
+    description: Server-Sent Events for inbox changes.
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: The API process is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, const: ok }
+              example: { data: { status: ok } }
+
+  /ready:
+    get:
+      tags: [System]
+      operationId: getReady
+      summary: Readiness probe
+      description: Reports pass/fail per dependency. Failure details are logged, never returned.
+      security: []
+      responses:
+        "200":
+          description: Ready to serve traffic.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadyEnvelope" }
+              example: { data: { status: ready, checks: { database: ok, migrations: ok } } }
+        "503":
+          description: A dependency is not ready.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadyEnvelope" }
+              example: { data: { status: not_ready, checks: { database: fail, migrations: ok } } }
+
+  /domains:
+    get:
+      tags: [Domains]
+      operationId: listDomains
+      summary: List domains visitors may choose
+      description: Returns an empty list when domain selection is disabled. No health or infrastructure details are exposed.
+      security: []
+      responses:
+        "200":
+          description: Selectable domains.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [selection_enabled, domains]
+                    properties:
+                      selection_enabled: { type: boolean }
+                      domains:
+                        type: array
+                        items: { type: string, example: mail.example.com }
+              example: { data: { selection_enabled: true, domains: [alpha.example, beta.example] } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /addresses:
+    post:
+      tags: [Addresses]
+      operationId: createAddress
+      summary: Create a temporary address
+      description: |
+        Creates a mailbox and sets its credential cookie. The body is optional;
+        `domain` is honoured only when domain selection is enabled and that
+        domain is available (the request is never moved to another domain).
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                domain: { type: string, maxLength: 253, example: alpha.example }
+      responses:
+        "201":
+          description: Mailbox created.
+          headers:
+            Set-Cookie:
+              description: "`__Host-tm_<id>=<credential>; Path=/; Max-Age=...; HttpOnly; Secure; SameSite=Strict`"
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MailboxEnvelope" }
+              example:
+                data:
+                  id: 2cwcpf5vc6g0wf22fszqtybpa4
+                  address: k7m2qx9fa4hd@alpha.example
+                  domain: alpha.example
+                  created_at: "2030-01-02T03:04:05.000Z"
+                  expires_at: "2030-01-02T05:04:05.000Z"
+                  max_expires_at: "2030-01-03T03:04:05.000Z"
+                  extensions_remaining: 3
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "409":
+          description: "`mailbox_limit_reached` — the client already holds the maximum number of active mailboxes."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422":
+          description: "`domain_unavailable` — the requested domain cannot be used."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: "`generation_disabled` (emergency switch) or `no_domain_available`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      tags: [Addresses]
+      operationId: listAddresses
+      summary: List the caller's active mailboxes
+      description: Uses every mailbox cookie the browser presents. Cookies that no longer grant access are cleared.
+      security:
+        - mailboxCookie: []
+      responses:
+        "200":
+          description: Active mailboxes held by this browser.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [addresses, max_allowed]
+                    properties:
+                      addresses:
+                        type: array
+                        items: { $ref: "#/components/schemas/Mailbox" }
+                      max_allowed: { type: integer, example: 5 }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /addresses/{id}:
+    parameters:
+      - $ref: "#/components/parameters/MailboxId"
+    get:
+      tags: [Addresses]
+      operationId: getAddress
+      summary: Get a mailbox
+      security:
+        - mailboxCookie: []
+      responses:
+        "200":
+          description: The mailbox.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MailboxEnvelope" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      tags: [Addresses]
+      operationId: deleteAddress
+      summary: Delete a mailbox
+      description: Ends the mailbox immediately, deletes its messages, revokes its credential and clears the cookie.
+      security:
+        - mailboxCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204": { description: Deleted. }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /addresses/{id}/refresh:
+    parameters:
+      - $ref: "#/components/parameters/MailboxId"
+    post:
+      tags: [Addresses]
+      operationId: refreshAddress
+      summary: Extend a mailbox's lifetime
+      description: Adds one lifetime step, capped by the maximum lifetime and number of extensions.
+      security:
+        - mailboxCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: Updated mailbox; the cookie lifetime is extended to match.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MailboxEnvelope" }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409":
+          description: "`extension_limit` — the mailbox cannot be extended further."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /inbox/{id}:
+    parameters:
+      - $ref: "#/components/parameters/MailboxId"
+    get:
+      tags: [Inbox]
+      operationId: listInbox
+      summary: List messages
+      description: Keyset-paginated. `total` and `unread` cover the whole mailbox regardless of `q`.
+      security:
+        - mailboxCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          description: Opaque value from `next_cursor`.
+          schema: { type: string }
+        - name: q
+          in: query
+          description: Case-insensitive search across sender, subject and preview.
+          schema: { type: string, maxLength: 200 }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [newest, oldest], default: newest }
+      responses:
+        "200":
+          description: A page of messages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [messages, next_cursor, total, unread]
+                    properties:
+                      messages:
+                        type: array
+                        items: { $ref: "#/components/schemas/MessageSummary" }
+                      next_cursor: { type: [string, "null"] }
+                      total: { type: integer }
+                      unread: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      tags: [Inbox]
+      operationId: clearInbox
+      summary: Delete every message (the mailbox remains)
+      security:
+        - mailboxCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200": { $ref: "#/components/responses/Deleted" }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /inbox/{id}/delete:
+    parameters:
+      - $ref: "#/components/parameters/MailboxId"
+    post:
+      tags: [Inbox]
+      operationId: bulkDeleteMessages
+      summary: Delete several messages
+      description: IDs that do not belong to this mailbox are ignored.
+      security:
+        - mailboxCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message_ids]
+              properties:
+                message_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/Id" }
+      responses:
+        "200": { $ref: "#/components/responses/Deleted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /messages/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    get:
+      tags: [Messages]
+      operationId: getMessage
+      summary: Read a message (marks it read)
+      description: |
+        Returns the plain-text body and attachment metadata. The HTML body is
+        never returned here; `has_html` indicates that a sanitised preview is
+        available through `POST /messages/{id}/preview`. When a message has no
+        plain-text part, `text_body` is converted from its HTML and
+        `text_from_html` is true.
+      security:
+        - mailboxCookie: []
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Message" }
+        "404": { $ref: "#/components/responses/MessageNotFound" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      tags: [Messages]
+      operationId: deleteMessage
+      summary: Delete a message
+      security:
+        - mailboxCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204": { description: Deleted. }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/MessageNotFound" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /messages/{id}/preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    post:
+      tags: [Messages]
+      operationId: createPreview
+      summary: Get a single-use link to the sanitised HTML preview
+      description: |
+        Issues a ticket for viewing this message's sanitised HTML on the
+        isolated preview origin, which never receives application cookies.
+        The returned URL opens the document **once** and expires within 60
+        seconds (or at mailbox expiry, if sooner); request a new one for each
+        view. The ticket grants access to this one message only and is not a
+        mailbox credential.
+
+        Embed the URL in an iframe whose `sandbox` attribute is exactly the
+        returned `sandbox` value (no scripts, no same-origin access). Remote
+        images are removed unless `remote_images` is true; loading them lets
+        the sender see the reader's IP address and when the message was opened.
+      security:
+        - mailboxCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                remote_images: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Preview ticket issued.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Preview" }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/MessageNotFound" }
+        "409":
+          description: The message has no HTML version (`no_html`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: HTML previews are not enabled on this server (`preview_unavailable`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /attachments/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    get:
+      tags: [Messages]
+      operationId: downloadAttachment
+      summary: Download an attachment
+      description: |
+        Streams the file (supports `Range`). Always sent as
+        `Content-Disposition: attachment` with a sandbox CSP. Types that a
+        browser could render or execute (HTML, SVG, XML, scripts, unknown)
+        are served as `application/octet-stream`.
+      security:
+        - mailboxCookie: []
+      responses:
+        "200":
+          description: File content.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: "`attachment; filename=...` (RFC 2231-encoded when non-ASCII)"
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206": { description: Partial content (range request). }
+        "404":
+          description: "`attachment_not_found` — unknown or not authorized (indistinguishable by design)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410": { $ref: "#/components/responses/MailboxExpired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /events:
+    get:
+      tags: [Live updates]
+      operationId: streamEvents
+      summary: Live inbox events (Server-Sent Events)
+      description: |
+        One stream covers every mailbox the browser holds a credential cookie
+        for. Events carry identifiers only; fetch the inbox to see what
+        changed. Event types:
+
+        - `ready`: `{"address_ids": [...]}`, sent first.
+        - `message`: `{"kind":"message","address_id":...,"message_id":...}`, a new message was stored.
+        - `changed`: `{"kind":"changed","address_id":...}`, messages were read or deleted, or the mailbox was deleted.
+
+        A comment line is sent every 25 seconds as a keep-alive. Streams end
+        after at most 10 minutes (or when a watched mailbox expires) and the
+        browser reconnects automatically (`retry: 5000`).
+      security:
+        - mailboxCookie: []
+      responses:
+        "200":
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "204": { description: The browser holds no active mailbox; do not reconnect. }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  # ---- Administration ------------------------------------------------------
+  # Every admin endpoint requires a session (adminSession cookie) unless
+  # noted, may be restricted to TEMPORA_ADMIN_ALLOWED_NETWORKS (other clients
+  # receive 404), and responds with Cache-Control: no-store.
+
+  /admin/session:
+    post:
+      tags: [Administration]
+      operationId: adminLogin
+      summary: Sign in as an administrator
+      description: |
+        Sets the `__Host-tmadmin` session cookie (`HttpOnly`, `Secure`,
+        `SameSite=Strict`). Wrong passwords, unknown usernames and locked
+        accounts all return `401 invalid_credentials`. When the account has
+        MFA enabled and no `code` is sent, the response is `401 mfa_required`.
+      security: []
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              additionalProperties: false
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+                code: { type: string, description: Six-digit TOTP code when MFA is enabled. }
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserEnvelope" }
+        "401":
+          description: "`invalid_credentials` or `mfa_required`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: "`mfa_unavailable` — the server lacks TEMPORA_ADMIN_KEY."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      tags: [Administration]
+      operationId: adminSession
+      summary: Current administrator
+      security: [{ adminSession: [] }]
+      responses:
+        "200":
+          description: The signed-in administrator.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    delete:
+      tags: [Administration]
+      operationId: adminLogout
+      summary: Sign out
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Signed out; the cookie is cleared. }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /admin/overview:
+    get:
+      tags: [Administration]
+      operationId: adminOverview
+      summary: Operational overview and alerts
+      description: |
+        Readiness, volume, database, storage, retention, mail service (queue,
+        SMTP probe, recipient checks, deliveries), API traffic and abuse
+        signals, domains, backups, plus active alerts and recent alert
+        transitions. Contains counts and statuses only — never message
+        content, addresses, credentials or client IPs.
+      security: [{ adminSession: [] }]
+      responses:
+        "200":
+          description: Overview.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [overview, alerts, alert_history]
+                    properties:
+                      overview: { $ref: "#/components/schemas/AdminOverview" }
+                      alerts: { type: array, items: { $ref: "#/components/schemas/AdminAlert" } }
+                      alert_history:
+                        type: array
+                        items:
+                          allOf:
+                            - { $ref: "#/components/schemas/AdminAlert" }
+                            - type: object
+                              properties:
+                                status: { type: string, enum: [firing, resolved] }
+                                at: { $ref: "#/components/schemas/Timestamp" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /admin/logs:
+    get:
+      tags: [Administration]
+      operationId: adminLogs
+      summary: Recent warnings and errors
+      description: The most recent warning and error log records from the API and the mail service, held in memory. Attribute values are truncated.
+      security: [{ adminSession: [] }]
+      responses:
+        "200":
+          description: Log records, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      api: { type: array, items: { $ref: "#/components/schemas/LogRecord" } }
+                      mailer: { type: array, items: { $ref: "#/components/schemas/LogRecord" } }
+                      mailer_error: { type: string }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /admin/audit:
+    get:
+      tags: [Administration]
+      operationId: adminAudit
+      summary: Administrative audit history
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: before, in: query, description: "`next_cursor` from the previous page.", schema: { $ref: "#/components/schemas/Id" } }
+        - { name: actor, in: query, schema: { type: string } }
+        - { name: action, in: query, description: "Action prefix, e.g. `domain.` or `admin.`.", schema: { type: string } }
+      responses:
+        "200":
+          description: Events, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [events, next_cursor]
+                    properties:
+                      events: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } }
+                      next_cursor: { type: string, description: Empty on the last page. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /admin/domains:
+    get:
+      tags: [Administration]
+      operationId: adminListDomains
+      summary: All receiving domains
+      security: [{ adminSession: [] }]
+      responses:
+        "200":
+          description: Domains with their active address counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AdminDomain" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [Administration]
+      operationId: adminAddDomain
+      summary: Add a receiving domain (admin role)
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  required: [name]
+                  properties:
+                    name: { type: string, example: mail.example.com }
+                - { $ref: "#/components/schemas/AdminDomainOptions" }
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AdminDomain" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "`domain_exists`.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "`invalid_domain`.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /admin/domains/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Administration]
+      operationId: adminGetDomain
+      summary: A domain and its recent health changes
+      security: [{ adminSession: [] }]
+      responses:
+        "200":
+          description: Domain detail.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      domain: { $ref: "#/components/schemas/AdminDomain" }
+                      history:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            status: { type: string }
+                            detail: { type: string }
+                            at: { $ref: "#/components/schemas/Timestamp" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/DomainNotFound" }
+    patch:
+      tags: [Administration]
+      operationId: adminUpdateDomain
+      summary: Enable, disable or reconfigure a domain (admin role)
+      description: Changes take effect for new addresses immediately and reach SMTP within 30 seconds.
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    status: { type: string, enum: [active, disabled] }
+                - { $ref: "#/components/schemas/AdminDomainOptions" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AdminDomain" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/DomainNotFound" }
+        "422": { description: "`invalid_domain` or `invalid_status`.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    delete:
+      tags: [Administration]
+      operationId: adminRemoveDomain
+      summary: Remove a domain that has no addresses (admin role)
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/DomainNotFound" }
+        "409": { description: "`domain_in_use` — disable it instead.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /admin/domains/{name}/check:
+    post:
+      tags: [Administration]
+      operationId: adminCheckDomain
+      summary: Run the DNS health checks now (admin role)
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/CSRF" }
+      responses:
+        "200":
+          description: Check result; the domain's health is updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [unknown, healthy, degraded, failing] }
+                      findings:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            level: { type: string, enum: [ok, info, warn, fail] }
+                            check: { type: string }
+                            message: { type: string }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/DomainNotFound" }
+
+  /admin/settings:
+    get:
+      tags: [Administration]
+      operationId: adminGetSettings
+      summary: Runtime settings, their defaults and fixed limits
+      security: [{ adminSession: [] }]
+      responses:
+        "200":
+          description: |
+            `mailbox` and `domains` are the effective settings;
+            `mailbox_defaults` come from the environment; `fixed` lists limits
+            that can only be changed in the environment (restart required).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      mailbox: { $ref: "#/components/schemas/MailboxSettings" }
+                      mailbox_defaults: { $ref: "#/components/schemas/MailboxSettings" }
+                      mailbox_bounds: { type: object, additionalProperties: { type: integer } }
+                      domains:
+                        type: object
+                        properties:
+                          user_selection: { type: boolean }
+                          strategy: { type: string }
+                          preferred: { type: string }
+                      strategies: { type: array, items: { type: string } }
+                      fixed: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /admin/settings/mailbox:
+    patch:
+      tags: [Administration]
+      operationId: adminUpdateMailboxSettings
+      summary: Change mailbox lifetimes, limits or address generation (admin role)
+      description: Applies immediately to new addresses and to later extensions of existing ones; a current expiry is never shortened.
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                generation_enabled: { type: boolean }
+                lifetime_seconds: { type: integer }
+                max_lifetime_seconds: { type: integer }
+                max_extensions: { type: integer }
+                max_per_client: { type: integer }
+      responses:
+        "200":
+          description: Effective settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MailboxSettings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidSettings" }
+    delete:
+      tags: [Administration]
+      operationId: adminResetMailboxSettings
+      summary: Revert mailbox settings to the environment defaults (admin role)
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "200":
+          description: Effective (default) settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MailboxSettings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/settings/domains:
+    patch:
+      tags: [Administration]
+      operationId: adminUpdateDomainSettings
+      summary: Change domain selection and rotation (admin role)
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                user_selection: { type: boolean }
+                strategy: { type: string, enum: [least_recently_used, weighted_random, preferred] }
+                preferred: { type: string }
+      responses:
+        "200": { description: Effective domain settings. }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidSettings" }
+
+  /admin/backups:
+    post:
+      tags: [Administration]
+      operationId: adminRunBackup
+      summary: Back up the database now (admin role)
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "200":
+          description: Backup status after the run.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/BackupStatus" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "`backup_running`.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "500": { description: "`backup_failed`.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+components:
+  securitySchemes:
+    mailboxCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-tm_{mailboxId}
+      description: Per-mailbox credential cookie set by `POST /addresses`.
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: __Host-tmadmin
+      description: Administrator session cookie set by `POST /admin/session`.
+
+  parameters:
+    MailboxId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+    CSRF:
+      name: X-Tempora-Request
+      in: header
+      required: true
+      schema: { type: string, const: "1" }
+
+  schemas:
+    AdminUserEnvelope:
+      type: object
+      properties:
+        data:
+          type: object
+          required: [username, role, mfa_enabled]
+          properties:
+            username: { type: string }
+            role: { type: string, enum: [admin, viewer] }
+            mfa_enabled: { type: boolean }
+    AdminAlert:
+      type: object
+      required: [id, severity, summary, since]
+      properties:
+        id: { type: string, example: queue.depth }
+        severity: { type: string, enum: [critical, warning, info] }
+        summary: { type: string }
+        since: { $ref: "#/components/schemas/Timestamp" }
+    AdminOverview:
+      type: object
+      description: See docs/MONITORING.md for every field.
+      properties:
+        generated_at: { $ref: "#/components/schemas/Timestamp" }
+        version: { type: string }
+        health:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              ok: { type: boolean }
+              error: { type: string }
+        generation_enabled: { type: boolean }
+        volume: { type: object, additionalProperties: { type: integer } }
+        database: { type: object }
+        storage: { type: object }
+        retention: { type: object }
+        mailer: { type: object }
+        traffic: { type: object }
+        live_streams: { type: integer }
+        domains: { type: object }
+        backup: { $ref: "#/components/schemas/BackupStatus" }
+        errors: { type: array, items: { type: string } }
+    BackupStatus:
+      type: object
+      properties:
+        last_attempt: { $ref: "#/components/schemas/Timestamp" }
+        last_success: { $ref: "#/components/schemas/Timestamp" }
+        last_file: { type: string }
+        last_size_bytes: { type: integer }
+        last_duration_ms: { type: integer }
+        last_error: { type: string }
+        schedule_enabled: { type: boolean }
+        interval_seconds: { type: integer }
+        keep: { type: integer }
+        files: { type: integer }
+        running: { type: boolean }
+        actor: { type: string }
+    LogRecord:
+      type: object
+      properties:
+        time: { $ref: "#/components/schemas/Timestamp" }
+        level: { type: string }
+        message: { type: string }
+        attrs: { type: object, additionalProperties: { type: string } }
+    AuditEvent:
+      type: object
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        actor: { type: string }
+        action: { type: string, example: domain.disable }
+        target: { type: string }
+        details: { type: object, additionalProperties: true }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+    AdminDomainOptions:
+      type: object
+      properties:
+        user_selectable: { type: boolean }
+        accepts_mail: { type: boolean }
+        health_check_enabled: { type: boolean }
+        weight: { type: integer, minimum: 0, maximum: 10000 }
+        max_message_bytes: { type: integer, description: 0 clears the override. }
+    AdminDomain:
+      type: object
+      properties:
+        name: { type: string }
+        status: { type: string, enum: [active, disabled] }
+        user_selectable: { type: boolean }
+        accepts_mail: { type: boolean }
+        health_check_enabled: { type: boolean }
+        weight: { type: integer }
+        health: { type: string, enum: [unknown, healthy, degraded, failing] }
+        health_detail: { type: string }
+        health_checked_at: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        max_message_bytes: { type: [integer, "null"] }
+        last_assigned_at: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        last_received_at: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        active_addresses: { type: integer }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+    MailboxSettings:
+      type: object
+      properties:
+        generation_enabled: { type: boolean }
+        lifetime_seconds: { type: integer }
+        max_lifetime_seconds: { type: integer }
+        max_extensions: { type: integer }
+        max_per_client: { type: integer }
+    Id:
+      type: string
+      pattern: "^[0-9a-hjkmnp-tv-z]{26}$"
+      example: 2cwcpf5vc6g0wf22fszqtybpa4
+    Timestamp:
+      type: string
+      format: date-time
+      example: "2030-01-02T03:04:05.000Z"
+    Mailbox:
+      type: object
+      required: [id, address, domain, created_at, expires_at, max_expires_at, extensions_remaining]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        address: { type: string, format: email }
+        domain: { type: string }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        expires_at: { $ref: "#/components/schemas/Timestamp" }
+        max_expires_at: { $ref: "#/components/schemas/Timestamp" }
+        extensions_remaining: { type: integer, minimum: 0 }
+    MailboxEnvelope:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/Mailbox" }
+    MessageSummary:
+      type: object
+      required: [id, from_address, from_name, subject, snippet, received_at, size_bytes, has_attachments, is_read]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        from_address: { type: string }
+        from_name: { type: string }
+        subject: { type: string }
+        snippet: { type: string }
+        received_at: { $ref: "#/components/schemas/Timestamp" }
+        size_bytes: { type: integer }
+        has_attachments: { type: boolean }
+        is_read: { type: boolean }
+    Attachment:
+      type: object
+      required: [id, filename, content_type, size_bytes, is_inline]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        filename: { type: string }
+        content_type: { type: string }
+        size_bytes: { type: integer }
+        content_id:
+          type: string
+          description: Content-ID (without angle brackets) that HTML bodies use to reference this part as cid:<content_id>. Omitted when absent.
+        is_inline: { type: boolean }
+    Message:
+      allOf:
+        - $ref: "#/components/schemas/MessageSummary"
+        - type: object
+          required: [mailbox_id, to_address, sent_at, text_body, text_from_html, has_html, attachments, omitted_attachments]
+          properties:
+            omitted_attachments:
+              type: integer
+              minimum: 0
+              description: Attachments not stored because they exceeded the size or count limits.
+            mailbox_id: { $ref: "#/components/schemas/Id" }
+            to_address: { type: string }
+            sent_at:
+              oneOf:
+                - $ref: "#/components/schemas/Timestamp"
+                - type: "null"
+            text_body: { type: string }
+            text_from_html: { type: boolean }
+            has_html: { type: boolean }
+            attachments:
+              type: array
+              items: { $ref: "#/components/schemas/Attachment" }
+    ReadyEnvelope:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            status: { type: string, enum: [ready, not_ready] }
+            checks:
+              type: object
+              additionalProperties: { type: string, enum: [ok, fail] }
+    Preview:
+      type: object
+      required: [url, expires_at, sandbox, remote_images]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Single-use document URL on the preview origin.
+          example: https://preview.example/v/Jx3w0mQ8b0pVt3rQe1yH6m5VqK2nZcLsA9uF4dTgW7o
+        expires_at: { type: string, format: date-time }
+        sandbox:
+          type: string
+          description: Value for the iframe's sandbox attribute.
+          example: allow-popups allow-popups-to-escape-sandbox
+        remote_images: { type: boolean }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: mailbox_not_found }
+            message: { type: string }
+            request_id: { type: string }
+
+  responses:
+    Unauthenticated:
+      description: "`unauthenticated` — no valid administrator session."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: "`forbidden` — the viewer role cannot make changes (or `csrf_rejected`)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    AdminNotFound:
+      description: "`not_found` — the client is outside TEMPORA_ADMIN_ALLOWED_NETWORKS."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    DomainNotFound:
+      description: "`domain_not_found`."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    InvalidSettings:
+      description: "`invalid_settings` — the message explains which value is out of range."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Deleted:
+      description: Number of messages deleted.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  deleted: { type: integer }
+    BadRequest:
+      description: "`invalid_parameter` or `invalid_json`."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    CSRFRejected:
+      description: "`csrf_rejected` — missing `X-Tempora-Request` header or cross-origin request."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BodyTooLarge:
+      description: "`body_too_large`."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnsupportedMediaType:
+      description: "`unsupported_media_type` — body must be `application/json`."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    MailboxNotFound:
+      description: "`mailbox_not_found` — unknown, deleted, or not authorized (indistinguishable by design)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: mailbox_not_found, message: Mailbox not found., request_id: 9f1c2a7b3d4e5f60 } }
+    MessageNotFound:
+      description: "`message_not_found` — unknown or not authorized (indistinguishable by design)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    MailboxExpired:
+      description: "`mailbox_expired` — returned only to the holder of the correct credential."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: "`rate_limited`."
+      headers:
+        Retry-After:
+          description: Seconds until the request may be retried.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }

@@ -1,0 +1,95 @@
+# Tempora reverse proxy and static frontend.
+#
+# Caddy runs as an unprivileged user on high ports; docker-compose maps
+# host 80 -> 8080 and 443 -> 8443. Set TEMPORA_SITE_ADDRESS to your public
+# hostname (e.g. tempora.example.com) to enable automatic HTTPS. Left at
+# the default (:8080) it serves plain HTTP for local use.
+#
+# Privacy: no access log is configured here. The API writes its own
+# request log, which omits query strings, cookies and client IPs.
+
+{
+	http_port 8080
+	https_port 8443
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Internal container health endpoint (not published to the host).
+http://:8079 {
+	bind 127.0.0.1
+	respond /healthz "ok" 200
+}
+
+{$TEMPORA_SITE_ADDRESS::8080} {
+	encode zstd gzip
+
+	header {
+		-Server
+		-Via
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+
+	# Only the public API is proxied. The internal API (:8081) is never
+	# routed through the proxy.
+	handle /api/* {
+		reverse_proxy {$TEMPORA_API_UPSTREAM:api:8080} {
+			# Stream Server-Sent Events immediately.
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src {$TEMPORA_PREVIEW_ORIGIN:'none'}; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+		header X-Frame-Options "DENY"
+
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@html not path /assets/*
+		header @html Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		# The build writes .br and .gz copies of text assets; serve those
+		# instead of compressing on every request.
+		file_server {
+			precompressed br gzip
+		}
+	}
+}
+
+# Isolated email preview origin. Serve it on a separate registrable domain
+# (TEMPORA_PREVIEW_SITE_ADDRESS, e.g. tempora-preview.example) so it can
+# never receive the application's cookies. Only ticketed preview documents
+# and their inline images are proxied; the public and internal APIs are not
+# reachable here.
+{$TEMPORA_PREVIEW_SITE_ADDRESS::8090} {
+	encode zstd gzip
+
+	header {
+		-Server
+		-Via
+		Strict-Transport-Security "max-age=31536000"
+	}
+	# Defence in depth: nothing on this origin uses credentials.
+	request_header -Cookie
+	request_header -Authorization
+
+	handle /v/* {
+		reverse_proxy {$TEMPORA_PREVIEW_UPSTREAM:api:8082} {
+			header_down -Set-Cookie
+		}
+	}
+
+	handle {
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox"
+		header X-Content-Type-Options "nosniff"
+		respond "Not found" 404
+	}
+}

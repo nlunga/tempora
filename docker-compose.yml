@@ -1,0 +1,253 @@
+# Tempora — single-host production topology.
+#
+#   web      Component A: static frontend + Caddy reverse proxy (80/443)
+#   api      Component B: core backend (public :8080, internal :8081,
+#            preview :8082 for the isolated email preview origin)
+#   mailer   Component C: Go email processing engine (:8082 internal)
+#   postfix  Component C: SMTP edge (25)
+#
+# Networks:
+#   edge  - internet-facing; only web and postfix publish ports
+#   app   - web -> api (public API only)
+#   core  - mailer <-> api internal API (service-token authenticated)
+#   mail  - postfix <-> mailer (socketmap/LMTP, Phase 5)
+# app, core and mail are "internal" networks without internet egress.
+#
+# Resource limits come from a deployment profile:
+#   docker compose --env-file .env --env-file deploy/profiles/2gb.env up -d
+
+name: tempora
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: ${TEMPORA_LOG_MAX_SIZE:-10m}
+      max-file: "${TEMPORA_LOG_MAX_FILES:-3}"
+
+x-common-env: &common-env
+  TEMPORA_LOG_FORMAT: ${TEMPORA_LOG_FORMAT:-json}
+  TEMPORA_LOG_LEVEL: ${TEMPORA_LOG_LEVEL:-info}
+  TEMPORA_SHUTDOWN_GRACE: ${TEMPORA_SHUTDOWN_GRACE:-}
+  TEMPORA_INTERNAL_TOKEN_FILE: /run/secrets/internal_token
+
+services:
+  web:
+    <<: *hardening
+    build:
+      context: .
+      target: web
+      args:
+        VERSION: ${TEMPORA_VERSION:-dev}
+        TEMPORA_ABUSE_EMAIL: ${TEMPORA_ABUSE_EMAIL:-}
+    image: ${TEMPORA_IMAGE_PREFIX:-tempora}/web:${TEMPORA_VERSION:-dev}
+    read_only: true
+    ports:
+      - "${TEMPORA_HTTP_PORT:-80}:8080"
+      - "${TEMPORA_HTTPS_PORT:-443}:8443"
+      # Plain-HTTP preview origin for local use; with a hostname in
+      # TEMPORA_PREVIEW_SITE_ADDRESS the preview is served on 443 instead.
+      - "${TEMPORA_PREVIEW_PORT:-8090}:8090"
+    environment:
+      TEMPORA_SITE_ADDRESS: ${TEMPORA_SITE_ADDRESS:-:8080}
+      TEMPORA_PREVIEW_SITE_ADDRESS: ${TEMPORA_PREVIEW_SITE_ADDRESS:-:8090}
+      TEMPORA_PREVIEW_ORIGIN: ${TEMPORA_PREVIEW_ORIGIN:-}
+      # Caddy's memory grows with open connections; the soft limit makes its
+      # GC work before the container limit is reached. Resource defaults in
+      # this file match deploy/profiles/2gb.env (sizes: docs/BENCHMARKS.md).
+      GOMEMLIMIT: ${TEMPORA_WEB_GOMEMLIMIT:-192MiB}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs:
+      - /tmp:size=16m
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge, app]
+    deploy:
+      resources:
+        limits:
+          memory: ${TEMPORA_WEB_MEM_LIMIT:-256m}
+
+  api:
+    <<: *hardening
+    build:
+      context: .
+      target: api
+      args:
+        VERSION: ${TEMPORA_VERSION:-dev}
+    image: ${TEMPORA_IMAGE_PREFIX:-tempora}/api:${TEMPORA_VERSION:-dev}
+    read_only: true
+    environment:
+      <<: *common-env
+      TEMPORA_API_DATA_DIR: /data
+      TEMPORA_API_DB_READ_CONNS: ${TEMPORA_API_DB_READ_CONNS:-4}
+      TEMPORA_MAILBOX_KEY_FILE: /run/secrets/mailbox_key
+      # Key rotation (docs/MAINTENANCE.md): the previous key file stays
+      # empty except while credentials issued under it are still valid.
+      TEMPORA_MAILBOX_KEY_VERSION: ${TEMPORA_MAILBOX_KEY_VERSION:-1}
+      TEMPORA_MAILBOX_PREVIOUS_KEY_FILE: /run/secrets/mailbox_previous_key
+      TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION: ${TEMPORA_MAILBOX_PREVIOUS_KEY_VERSION:-0}
+      TEMPORA_SMTP_MESSAGE_SIZE_LIMIT: ${TEMPORA_SMTP_MESSAGE_SIZE_LIMIT:-10485760}
+      TEMPORA_MAX_ATTACHMENT_BYTES: ${TEMPORA_MAX_ATTACHMENT_BYTES:-10485760}
+      TEMPORA_MAX_ATTACHMENTS: ${TEMPORA_MAX_ATTACHMENTS:-20}
+      TEMPORA_DOMAINS: ${TEMPORA_DOMAINS:-}
+      TEMPORA_DOMAIN_USER_SELECTION: ${TEMPORA_DOMAIN_USER_SELECTION:-true}
+      TEMPORA_DOMAIN_STRATEGY: ${TEMPORA_DOMAIN_STRATEGY:-least_recently_used}
+      TEMPORA_DOMAIN_PREFERRED: ${TEMPORA_DOMAIN_PREFERRED:-}
+      TEMPORA_DOMAIN_HEALTH_CHECKS: ${TEMPORA_DOMAIN_HEALTH_CHECKS:-true}
+      TEMPORA_DOMAIN_HEALTH_INTERVAL: ${TEMPORA_DOMAIN_HEALTH_INTERVAL:-15m}
+      TEMPORA_DOMAIN_EXPECTED_MX: ${TEMPORA_DOMAIN_EXPECTED_MX:-${TEMPORA_MX_HOSTNAME:-}}
+      TEMPORA_DOMAIN_PUBLIC_IPS: ${TEMPORA_DOMAIN_PUBLIC_IPS:-}
+      TEMPORA_MAILBOX_LIFETIME: ${TEMPORA_MAILBOX_LIFETIME:-2h}
+      TEMPORA_MAILBOX_MAX_LIFETIME: ${TEMPORA_MAILBOX_MAX_LIFETIME:-24h}
+      TEMPORA_MAILBOX_MAX_EXTENSIONS: ${TEMPORA_MAILBOX_MAX_EXTENSIONS:-3}
+      TEMPORA_MAILBOX_MAX_PER_CLIENT: ${TEMPORA_MAILBOX_MAX_PER_CLIENT:-5}
+      TEMPORA_COOKIE_SECURE: ${TEMPORA_COOKIE_SECURE:-true}
+      TEMPORA_PREVIEW_ORIGIN: ${TEMPORA_PREVIEW_ORIGIN:-}
+      TEMPORA_APP_ORIGIN: ${TEMPORA_APP_ORIGIN:-}
+      TEMPORA_RATE_CREATE_PER_HOUR: ${TEMPORA_RATE_CREATE_PER_HOUR:-10}
+      TEMPORA_RATE_CREATE_BURST: ${TEMPORA_RATE_CREATE_BURST:-5}
+      # Tunables below are empty unless set in .env; empty means the
+      # built-in default documented in docs/ENVIRONMENT_VARIABLES.md.
+      TEMPORA_RATE_API_PER_MINUTE: ${TEMPORA_RATE_API_PER_MINUTE:-}
+      TEMPORA_RATE_AUTH_FAILURES_PER_MINUTE: ${TEMPORA_RATE_AUTH_FAILURES_PER_MINUTE:-}
+      TEMPORA_TRUSTED_PROXIES: ${TEMPORA_TRUSTED_PROXIES:-}
+      TEMPORA_GENERATION_ENABLED: ${TEMPORA_GENERATION_ENABLED:-}
+      TEMPORA_MAILBOX_LOCAL_PART_LENGTH: ${TEMPORA_MAILBOX_LOCAL_PART_LENGTH:-}
+      TEMPORA_MAILBOX_TOMBSTONE_RETENTION: ${TEMPORA_MAILBOX_TOMBSTONE_RETENTION:-}
+      TEMPORA_RETENTION_INTERVAL: ${TEMPORA_RETENTION_INTERVAL:-}
+      TEMPORA_DOMAIN_HEALTH_HISTORY: ${TEMPORA_DOMAIN_HEALTH_HISTORY:-}
+      TEMPORA_ADMIN_IDLE_TIMEOUT: ${TEMPORA_ADMIN_IDLE_TIMEOUT:-}
+      TEMPORA_ADMIN_SESSION_LIFETIME: ${TEMPORA_ADMIN_SESSION_LIFETIME:-}
+      TEMPORA_ADMIN_LOGIN_PER_MINUTE: ${TEMPORA_ADMIN_LOGIN_PER_MINUTE:-}
+      TEMPORA_ALERT_INTERVAL: ${TEMPORA_ALERT_INTERVAL:-}
+      TEMPORA_ALERT_QUEUE_DEPTH: ${TEMPORA_ALERT_QUEUE_DEPTH:-}
+      TEMPORA_ALERT_QUEUE_AGE: ${TEMPORA_ALERT_QUEUE_AGE:-}
+      TEMPORA_ALERT_DISK_FREE_PERCENT: ${TEMPORA_ALERT_DISK_FREE_PERCENT:-}
+      TEMPORA_ALERT_ERROR_RATE_PERCENT: ${TEMPORA_ALERT_ERROR_RATE_PERCENT:-}
+      TEMPORA_ALERT_SMTP_REJECT_PERCENT: ${TEMPORA_ALERT_SMTP_REJECT_PERCENT:-}
+      TEMPORA_ALERT_BACKUP_MAX_AGE: ${TEMPORA_ALERT_BACKUP_MAX_AGE:-}
+      TEMPORA_ALERT_AUTH_FAILURES: ${TEMPORA_ALERT_AUTH_FAILURES:-}
+      TEMPORA_ADMIN_KEY_FILE: /run/secrets/admin_key
+      TEMPORA_ADMIN_ALLOWED_NETWORKS: ${TEMPORA_ADMIN_ALLOWED_NETWORKS:-}
+      TEMPORA_MAILER_STATUS_URL: http://mailer:8082/internal/v1/status
+      TEMPORA_ALERT_WEBHOOK_URL: ${TEMPORA_ALERT_WEBHOOK_URL:-}
+      TEMPORA_BACKUP_DIR: /backups
+      TEMPORA_BACKUP_INTERVAL: ${TEMPORA_BACKUP_INTERVAL:-24h}
+      TEMPORA_BACKUP_KEEP: ${TEMPORA_BACKUP_KEEP:-7}
+      GOMEMLIMIT: ${TEMPORA_API_GOMEMLIMIT:-200MiB}
+    secrets: [internal_token, mailbox_key, mailbox_previous_key, admin_key]
+    volumes:
+      - api_data:/data
+      # Database backups. Same host: copy them elsewhere (docs/ADMIN_MANUAL.md).
+      - api_backups:/backups
+    # egress: outbound DNS for domain health checks (no inbound ports).
+    networks: [app, core, egress]
+    stop_grace_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: ${TEMPORA_API_MEM_LIMIT:-256m}
+
+  mailer:
+    <<: *hardening
+    build:
+      context: .
+      target: mailer
+      args:
+        VERSION: ${TEMPORA_VERSION:-dev}
+    image: ${TEMPORA_IMAGE_PREFIX:-tempora}/mailer:${TEMPORA_VERSION:-dev}
+    read_only: true
+    environment:
+      <<: *common-env
+      TEMPORA_MAILER_DATA_DIR: /data
+      TEMPORA_API_INTERNAL_URL: http://api:8081
+      TEMPORA_SMTP_MESSAGE_SIZE_LIMIT: ${TEMPORA_SMTP_MESSAGE_SIZE_LIMIT:-10485760}
+      TEMPORA_SMTP_MAX_RECIPIENTS: ${TEMPORA_SMTP_MAX_RECIPIENTS:-20}
+      TEMPORA_MAX_ATTACHMENT_BYTES: ${TEMPORA_MAX_ATTACHMENT_BYTES:-10485760}
+      TEMPORA_MAX_ATTACHMENTS: ${TEMPORA_MAX_ATTACHMENTS:-20}
+      TEMPORA_MAILER_WORKERS: ${TEMPORA_MAILER_WORKERS:-2}
+      TEMPORA_MAILER_MAX_PENDING: ${TEMPORA_MAILER_MAX_PENDING:-}
+      TEMPORA_MAILER_MAX_ATTEMPTS: ${TEMPORA_MAILER_MAX_ATTEMPTS:-}
+      TEMPORA_MAILER_JOB_RETENTION: ${TEMPORA_MAILER_JOB_RETENTION:-}
+      TEMPORA_MAILER_FAILED_RETENTION: ${TEMPORA_MAILER_FAILED_RETENTION:-}
+      TEMPORA_MAILER_API_CHECK_INTERVAL: ${TEMPORA_MAILER_API_CHECK_INTERVAL:-}
+      TEMPORA_MAILER_SMTP_PROBE_ADDR: postfix:25
+      GOMEMLIMIT: ${TEMPORA_MAILER_GOMEMLIMIT:-96MiB}
+    secrets: [internal_token]
+    volumes:
+      - mailer_data:/data
+    # No depends_on: the mailer must keep accepting and queueing mail
+    # while the core API is down or restarting.
+    networks: [core, mail]
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${TEMPORA_MAILER_MEM_LIMIT:-128m}
+
+  postfix:
+    <<: *hardening
+    build:
+      context: deploy/postfix
+    image: ${TEMPORA_IMAGE_PREFIX:-tempora}/postfix:${TEMPORA_VERSION:-dev}
+    # The Postfix master process must start as root to bind port 25 and
+    # then drops privileges to the unprivileged "postfix" user. Only the
+    # capabilities it needs are granted back.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, NET_BIND_SERVICE, KILL]
+    environment:
+      TEMPORA_MX_HOSTNAME: ${TEMPORA_MX_HOSTNAME:-localhost}
+      TEMPORA_SMTP_MESSAGE_SIZE_LIMIT: ${TEMPORA_SMTP_MESSAGE_SIZE_LIMIT:-10485760}
+      TEMPORA_SMTP_MAX_RECIPIENTS: ${TEMPORA_SMTP_MAX_RECIPIENTS:-20}
+      TEMPORA_SMTP_LIMIT_EXCEPTIONS: ${TEMPORA_SMTP_LIMIT_EXCEPTIONS:-}
+      TEMPORA_SMTP_PROCESS_LIMIT: ${TEMPORA_SMTP_PROCESS_LIMIT:-50}
+      TEMPORA_MAILER_HOST: mailer
+    ports:
+      - "${TEMPORA_SMTP_PORT:-25}:25"
+    volumes:
+      - postfix_spool:/var/spool/postfix
+      # Optional STARTTLS certificate (fullchain.pem + privkey.pem).
+      - ${TEMPORA_SMTP_TLS_DIR:-./secrets/smtp-tls}:/etc/postfix/tls:ro
+    networks: [edge, mail]
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${TEMPORA_POSTFIX_MEM_LIMIT:-160m}
+
+networks:
+  edge: {}
+  # Outbound-only access for the api's DNS health checks, kept separate from
+  # edge so the api shares only the app network with the web container.
+  egress: {}
+  app:
+    internal: true
+  core:
+    internal: true
+  mail:
+    internal: true
+
+volumes:
+  api_data:
+  api_backups:
+  mailer_data:
+  caddy_data:
+  caddy_config:
+  postfix_spool:
+
+secrets:
+  internal_token:
+    file: ${TEMPORA_SECRETS_DIR:-./secrets}/internal_token
+  mailbox_key:
+    file: ${TEMPORA_SECRETS_DIR:-./secrets}/mailbox_key
+  mailbox_previous_key:
+    file: ${TEMPORA_SECRETS_DIR:-./secrets}/mailbox_previous_key
+  admin_key:
+    file: ${TEMPORA_SECRETS_DIR:-./secrets}/admin_key

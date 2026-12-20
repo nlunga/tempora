@@ -1,0 +1,5 @@
+api-1  | {"time":"2026-12-20T04:18:13.817120879Z","level":"INFO","msg":"retention sweep","service":"tempora-api","worker":"retention","expired":210,"purged":0,"orphan_files":0}
+api-1  | {"time":"2026-12-20T04:19:13.782358462Z","level":"INFO","msg":"retention sweep","service":"tempora-api","worker":"retention","expired":300,"purged":0,"orphan_files":0}
+api-1  | {"time":"2026-12-20T04:20:13.781502879Z","level":"INFO","msg":"retention sweep","service":"tempora-api","worker":"retention","expired":161,"purged":0,"orphan_files":0}
+api-1  | {"time":"2026-12-20T04:21:13.890500379Z","level":"INFO","msg":"retention sweep","service":"tempora-api","worker":"retention","expired":116,"purged":0,"orphan_files":1040}
+api-1  | {"time":"2026-12-20T04:22:13.77776017Z","level":"INFO","msg":"retention sweep","service":"tempora-api","worker":"retention","expired":120,"purged":0,"orphan_files":0}

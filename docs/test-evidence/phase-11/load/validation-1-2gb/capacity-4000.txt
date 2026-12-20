@@ -1,0 +1,2 @@
+[5538 k6 request warnings omitted]
+time="2026-12-20T04:59:18Z" level=error msg="thresholds on metrics 'http_req_duration{scenario:inbox}, http_req_failed' have been crossed"

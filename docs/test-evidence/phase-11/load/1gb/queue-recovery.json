@@ -1,0 +1,19 @@
+{
+  "mailboxes": 10,
+  "messages": 600,
+  "concurrency": 30,
+  "attachment_bytes": 0,
+  "smtp_accepted": 600,
+  "smtp_errors": 0,
+  "smtp_temporary_failures_retried": 13,
+  "send_seconds": 122.13645275,
+  "smtp_accepted_per_second": 4.912538283948155,
+  "smtp_avg_ms": 1078.5826100000002,
+  "smtp_p95_ms": 1161.644,
+  "stored": 600,
+  "duplicates": 0,
+  "missing": 0,
+  "all_stored_after_seconds": 122.290035875,
+  "stored_per_second": 4.906368664518965,
+  "during_command": "sh '<repo>/tests/e2e/stack.sh' compose kill -s SIGKILL mailer \u0026\u0026 sh '<repo>/tests/e2e/stack.sh' compose start mailer"
+}

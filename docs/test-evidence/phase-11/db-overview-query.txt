@@ -1,0 +1,40 @@
+sqlite3 3.54.0; 20000 addresses, 60000 messages, 273 MiB database
+OperationalCounts query (admin overview), 6 runs each, wall time:
+without_00006_indexes: 146.17 107.14 115.43 92.55 87.28 87.70 ms
+with_00006_indexes: 4.42 3.99 4.73 5.48 6.79 3.66 ms
+
+query plan with indexes:
+QUERY PLAN
+|--SCAN CONSTANT ROW
+|--SCALAR SUBQUERY 1
+|  `--SEARCH temporary_addresses USING COVERING INDEX temporary_addresses_status_expiry (status=? AND expires_at>?)
+|--SCALAR SUBQUERY 2
+|  `--SEARCH temporary_addresses USING COVERING INDEX temporary_addresses_created (created_at>?)
+|--SCALAR SUBQUERY 3
+|  `--SCAN email_messages USING COVERING INDEX email_messages_received
+|--SCALAR SUBQUERY 4
+|  `--SEARCH email_messages USING COVERING INDEX email_messages_received (received_at>?)
+|--SCALAR SUBQUERY 5
+|  `--SCAN email_messages USING COVERING INDEX email_messages_received
+|--SCALAR SUBQUERY 6
+|  `--SCAN email_attachments USING COVERING INDEX email_attachments_message
+`--SCALAR SUBQUERY 7
+   `--SCAN email_attachments
+
+query plan without:
+QUERY PLAN
+|--SCAN CONSTANT ROW
+|--SCALAR SUBQUERY 1
+|  `--SEARCH temporary_addresses USING COVERING INDEX temporary_addresses_status_expiry (status=? AND expires_at>?)
+|--SCALAR SUBQUERY 2
+|  `--SCAN temporary_addresses
+|--SCALAR SUBQUERY 3
+|  `--SCAN email_messages USING COVERING INDEX sqlite_autoindex_email_messages_1
+|--SCALAR SUBQUERY 4
+|  `--SCAN email_messages USING COVERING INDEX email_messages_inbox
+|--SCALAR SUBQUERY 5
+|  `--SCAN email_messages
+|--SCALAR SUBQUERY 6
+|  `--SCAN email_attachments USING COVERING INDEX email_attachments_message
+`--SCALAR SUBQUERY 7
+   `--SCAN email_attachments

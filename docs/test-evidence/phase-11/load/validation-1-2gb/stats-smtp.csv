@@ -1,0 +1,9 @@
+time,container,cpu_percent,mem_usage
+04:57:03,tempora-load-web-1,0.00%,14.41MiB / 160MiB
+04:57:03,tempora-load-api-1,28.97%,50.54MiB / 256MiB
+04:57:03,tempora-load-mailer-1,50.76%,15.34MiB / 128MiB
+04:57:03,tempora-load-postfix-1,75.60%,64.79MiB / 160MiB
+04:57:08,tempora-load-web-1,5.22%,17.3MiB / 160MiB
+04:57:08,tempora-load-api-1,16.95%,19.49MiB / 256MiB
+04:57:08,tempora-load-mailer-1,34.52%,17.05MiB / 128MiB
+04:57:08,tempora-load-postfix-1,4.44%,63.62MiB / 160MiB

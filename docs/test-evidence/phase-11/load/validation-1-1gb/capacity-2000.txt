@@ -1,0 +1,1 @@
+time="2026-12-20T04:56:41Z" level=error msg="thresholds on metrics 'http_req_duration{scenario:inbox}' have been crossed"

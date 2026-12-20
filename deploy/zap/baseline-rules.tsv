@@ -1,0 +1,7 @@
+# OWASP ZAP baseline rules for CI (rule id, action, reason). Any warning
+# not listed here fails the DAST job. Reviewed in docs/SECURITY_REVIEW.md.
+10049	IGNORE	Non-storable content: API responses are Cache-Control no-store on purpose
+10109	IGNORE	Modern web application: informational (single-page app)
+10112	IGNORE	Session management response identified: informational (mailbox cookie)
+90004	IGNORE	COEP missing: require-corp would block the cross-origin email preview iframe; COOP same-origin and CORP are set
+10111	IGNORE	Authentication request identified: informational (the admin sign-in at POST /api/v1/admin/session, reachable from the /docs pages; reviewed in docs/CODE_REVIEW.md)

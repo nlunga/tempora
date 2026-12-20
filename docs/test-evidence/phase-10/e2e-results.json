@@ -1,0 +1,152 @@
+{
+ "stats": {
+  "startTime": "2026-12-19T17:31:12.172Z",
+  "duration": 328289.965,
+  "expected": 20,
+  "skipped": 0,
+  "unexpected": 0,
+  "flaky": 0
+ },
+ "tests": [
+  {
+   "project": "mobile",
+   "file": "mobile.spec.ts",
+   "title": "mobile layout: no horizontal scroll, menu, read and go back",
+   "status": "passed",
+   "seconds": 3.8
+  },
+  {
+   "project": "desktop",
+   "file": "access.spec.ts",
+   "title": "another browser cannot read, list or delete my mailbox",
+   "status": "passed",
+   "seconds": 3.7
+  },
+  {
+   "project": "desktop",
+   "file": "access.spec.ts",
+   "title": "invalid or forged mailbox credentials are refused",
+   "status": "passed",
+   "seconds": 2.8
+  },
+  {
+   "project": "desktop",
+   "file": "expiry.spec.ts",
+   "title": "address expires on time and its data is no longer accessible",
+   "status": "passed",
+   "seconds": 304.6
+  },
+  {
+   "project": "desktop",
+   "file": "home.spec.ts",
+   "title": "homepage loads with a generated address",
+   "status": "passed",
+   "seconds": 0.5
+  },
+  {
+   "project": "desktop",
+   "file": "home.spec.ts",
+   "title": "copy puts the address on the clipboard",
+   "status": "passed",
+   "seconds": 0.8
+  },
+  {
+   "project": "desktop",
+   "file": "home.spec.ts",
+   "title": "new address with a chosen domain",
+   "status": "passed",
+   "seconds": 0.7
+  },
+  {
+   "project": "desktop",
+   "file": "home.spec.ts",
+   "title": "addresses survive a reload (session cookie, nothing in localStorage)",
+   "status": "passed",
+   "seconds": 0.6
+  },
+  {
+   "project": "desktop",
+   "file": "home.spec.ts",
+   "title": "dark mode switches and persists",
+   "status": "passed",
+   "seconds": 1.1
+  },
+  {
+   "project": "desktop",
+   "file": "home.spec.ts",
+   "title": "error state when the API is unreachable, then recovery",
+   "status": "passed",
+   "seconds": 1.0
+  },
+  {
+   "project": "desktop",
+   "file": "mail.spec.ts",
+   "title": "real email arrives live, opens safely, attachment downloads, delete works",
+   "status": "passed",
+   "seconds": 2.8
+  },
+  {
+   "project": "desktop",
+   "file": "mail.spec.ts",
+   "title": "several messages, search and select-all delete",
+   "status": "passed",
+   "seconds": 1.8
+  },
+  {
+   "project": "desktop",
+   "file": "mail.spec.ts",
+   "title": "mail is delivered on every configured domain, and only to the right inbox",
+   "status": "passed",
+   "seconds": 1.5
+  },
+  {
+   "project": "desktop",
+   "file": "smtp-security.spec.ts",
+   "title": "oversized messages are refused at SMTP",
+   "status": "passed",
+   "seconds": 2.2
+  },
+  {
+   "project": "desktop",
+   "file": "smtp-security.spec.ts",
+   "title": "malformed MIME is stored safely and displayed as text",
+   "status": "passed",
+   "seconds": 0.9
+  },
+  {
+   "project": "serial",
+   "file": "serial.spec.ts",
+   "title": "admin sign-in rejects a wrong password",
+   "status": "passed",
+   "seconds": 2.2
+  },
+  {
+   "project": "serial",
+   "file": "serial.spec.ts",
+   "title": "admin overview shows the real operational numbers",
+   "status": "passed",
+   "seconds": 2.7
+  },
+  {
+   "project": "serial",
+   "file": "serial.spec.ts",
+   "title": "disabling a domain removes it from visitors; enabling restores it",
+   "status": "passed",
+   "seconds": 2.2
+  },
+  {
+   "project": "serial",
+   "file": "serial.spec.ts",
+   "title": "mail during a core API outage is deferred, not bounced, and arrives afterwards",
+   "status": "passed",
+   "seconds": 12.0
+  },
+  {
+   "project": "serial",
+   "file": "serial.spec.ts",
+   "title": "address creation is rate limited and the page says so",
+   "status": "passed",
+   "seconds": 0.8
+  }
+ ]
+}

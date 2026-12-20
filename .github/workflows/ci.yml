@@ -1,0 +1,193 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go — format, lint, test, vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format
+        run: make fmt-check
+      - name: Vet
+        run: go vet ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+      - name: Test (race detector)
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Build
+        run: CGO_ENABLED=0 go build -trimpath ./cmd/...
+
+  web:
+    name: Frontend — lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # Every documentation diagram has its pre-rendered SVG and no SVG is
+      # left over (the build itself fails on broken links and missing SVGs).
+      - run: npm run docs:diagrams -- --check
+      - run: npm run build
+      - name: Dependency audit (production deps)
+        run: npm audit --omit=dev --audit-level=high
+
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  images:
+    name: Container build and scan
+    # Pinned: `playwright install --with-deps` installs system packages and
+    # supports only the Ubuntu releases its version knows (1.55: up to
+    # 24.04). Move together with the @playwright/test version.
+    runs-on: ubuntu-24.04
+    needs: [go, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build images
+        run: |
+          for t in api mailer web; do
+            docker buildx build --load --target "$t" -t "tempora/$t:ci" .
+          done
+          docker buildx build --load -t tempora/postfix:ci deploy/postfix
+      # Every image must have zero fixable HIGH/CRITICAL findings and the
+      # configuration no HIGH/CRITICAL misconfigurations, except entries in
+      # .trivyignore.yaml (each with a reason and an expiry date).
+      - name: Scan images (Trivy, blocking)
+        run: |
+          for img in api mailer web postfix; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$PWD/.trivyignore.yaml:/.trivyignore.yaml:ro" \
+              aquasec/trivy:0.67.2 image --ignorefile /.trivyignore.yaml \
+              --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "tempora/$img:ci"
+          done
+      - name: Scan configuration (Trivy, blocking)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.67.2 \
+            config --ignorefile /src/.trivyignore.yaml --severity CRITICAL,HIGH --exit-code 1 /src
+      # Run the built images as a stack and test it from the outside.
+      - name: Start the stack
+        run: |
+          # Start from the shipped example so it is exercised on every
+          # run; the overrides below come later and take precedence.
+          cp .env.example .env
+          cat >> .env <<'EOF'
+          TEMPORA_VERSION=ci
+          TEMPORA_SITE_ADDRESS=:8080
+          TEMPORA_HTTP_PORT=8088
+          TEMPORA_HTTPS_PORT=8443
+          TEMPORA_SMTP_PORT=2525
+          TEMPORA_PREVIEW_PORT=8089
+          TEMPORA_PREVIEW_SITE_ADDRESS=:8090
+          TEMPORA_APP_ORIGIN=http://localhost:8088
+          TEMPORA_PREVIEW_ORIGIN=http://127.0.0.1:8089
+          TEMPORA_DOMAINS=ci.tempora.test
+          TEMPORA_DOMAIN_HEALTH_CHECKS=false
+          TEMPORA_COOKIE_SECURE=false
+          EOF
+          sh deploy/scripts/generate-secrets.sh secrets
+          docker compose --env-file .env --env-file deploy/profiles/2gb.env up -d --no-build --wait --wait-timeout 180
+      - name: Smoke and security checks
+        run: TEMPORA_HTTP_PORT=8088 TEMPORA_SMTP_PORT=2525 sh deploy/scripts/smoke.sh
+      # Passive OWASP ZAP scan. Warnings not accepted in
+      # deploy/zap/baseline-rules.tsv fail the job.
+      - name: DAST (OWASP ZAP baseline)
+        run: |
+          set -o pipefail
+          mkdir -p zap && chmod 777 zap && cp deploy/zap/baseline-rules.tsv zap/
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:8088 -j -m 3 -c baseline-rules.tsv -r zap-report.html | tee zap/zap-output.txt
+      # Annotations can be read by anyone with access to the repository,
+      # unlike job logs and artifacts; put the warnings there.
+      - name: Report ZAP findings
+        if: failure()
+        run: |
+          [ -f zap/zap-output.txt ] || exit 0
+          python3 - <<'PY'
+          import re
+          lines = open('zap/zap-output.txt').read().splitlines()
+          keep, take = [], 0
+          for line in lines:
+              if re.match(r'(WARN|FAIL)-(NEW|INPROG): \D', line):
+                  take = 6
+              if take:
+                  keep.append(line.strip())
+                  take -= 1
+          msg = '\n'.join(keep[:60]) or 'no WARN/FAIL lines found in the ZAP output'
+          print('::error title=ZAP findings::' + msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
+          PY
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap/zap-report.html
+          if-no-files-found: ignore
+      - name: Stack logs
+        if: failure()
+        run: docker compose --env-file .env --env-file deploy/profiles/2gb.env logs --tail 200
+      # End-to-end tests run a second, isolated stack (own ports and data)
+      # from the same images: real SMTP delivery, browser UI, admin console.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: End-to-end tests (Playwright)
+        working-directory: tests/e2e
+        env:
+          TEMPORA_VERSION: ci
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          sh stack.sh up
+          npx playwright test
+      - name: Upload end-to-end report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          if-no-files-found: ignore
+      - name: End-to-end stack logs
+        if: failure()
+        run: sh tests/e2e/stack.sh logs --tail 200

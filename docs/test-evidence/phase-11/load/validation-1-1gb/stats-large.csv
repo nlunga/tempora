@@ -1,0 +1,17 @@
+time,container,cpu_percent,mem_usage
+04:54:44,tempora-load-web-1,0.57%,18.25MiB / 96MiB
+04:54:44,tempora-load-mailer-1,0.04%,17.78MiB / 96MiB
+04:54:44,tempora-load-api-1,0.00%,21.44MiB / 160MiB
+04:54:44,tempora-load-postfix-1,49.63%,72.42MiB / 128MiB
+04:54:48,tempora-load-web-1,0.00%,18.25MiB / 96MiB
+04:54:48,tempora-load-mailer-1,48.74%,22.28MiB / 96MiB
+04:54:48,tempora-load-api-1,3.33%,23.24MiB / 160MiB
+04:54:48,tempora-load-postfix-1,50.02%,70.21MiB / 128MiB
+04:54:52,tempora-load-web-1,0.81%,18.25MiB / 96MiB
+04:54:52,tempora-load-mailer-1,23.47%,32.37MiB / 96MiB
+04:54:52,tempora-load-api-1,2.87%,23.78MiB / 160MiB
+04:54:52,tempora-load-postfix-1,25.26%,33.94MiB / 128MiB
+04:54:56,tempora-load-web-1,28.29%,67.33MiB / 96MiB
+04:54:56,tempora-load-mailer-1,30.13%,20.25MiB / 96MiB
+04:54:56,tempora-load-api-1,2.77%,32MiB / 160MiB
+04:54:56,tempora-load-postfix-1,0.42%,19.74MiB / 128MiB

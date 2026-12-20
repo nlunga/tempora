@@ -1,0 +1,71 @@
+# Tempora Postfix configuration — receive-only MX.
+# myhostname is set at container start from TEMPORA_MX_HOSTNAME.
+
+compatibility_level = 3.6
+biff = no
+maillog_file = /dev/stdout
+
+# ---- Identity --------------------------------------------------------------
+myhostname = localhost
+smtpd_banner = $myhostname ESMTP
+mydestination =
+mynetworks = 127.0.0.0/8 [::1]/128
+inet_interfaces = all
+inet_protocols = ipv4
+
+# ---- Receive only: no local delivery, no outbound mail, no relaying -----------
+local_transport = error:local delivery is disabled
+default_transport = error:outbound mail is disabled
+relay_transport = error:outbound mail is disabled
+relay_domains =
+alias_maps =
+alias_database =
+
+# ---- Tempora domains and recipients ----------------------------------------
+# Every receiving domain is a "virtual mailbox domain". Domains and
+# recipients are looked up live in tempora-mailer (socketmap), which asks the
+# core API. A lookup failure returns a temporary error (451), never an
+# accept, so mail is only taken for confirmed, active addresses.
+# The host "mailer" is set by the entrypoint (TEMPORA_MAILER_HOST).
+virtual_mailbox_domains = socketmap:inet:mailer:10025:domains
+virtual_mailbox_maps = socketmap:inet:mailer:10025:recipients
+virtual_transport = lmtp:inet:mailer:10024
+lmtp_host_lookup = native
+# Unknown or expired recipients: 550 5.1.1 during RCPT TO.
+unknown_virtual_mailbox_reject_code = 550
+
+smtpd_relay_restrictions = reject_unauth_destination
+# The policy service enforces per-domain size limits at RCPT (declared SIZE)
+# and at end of DATA (actual size). If it is unreachable, Postfix defers
+# with 451 (smtpd_policy_service_default_action).
+smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unauth_destination,
+    reject_unlisted_recipient, check_policy_service inet:mailer:10026
+smtpd_end_of_data_restrictions = check_policy_service inet:mailer:10026
+smtpd_policy_service_default_action = 451 4.3.5 Temporary policy failure, try again later
+smtpd_helo_required = yes
+disable_vrfy_command = yes
+strict_rfc821_envelopes = yes
+smtpd_reject_unlisted_recipient = yes
+
+# ---- Limits (tuned further per deployment profile) -----------------------------
+message_size_limit = 10485760
+smtpd_recipient_limit = 20
+smtpd_client_connection_count_limit = 10
+smtpd_client_connection_rate_limit = 30
+smtpd_client_message_rate_limit = 60
+smtpd_client_recipient_rate_limit = 120
+anvil_rate_time_unit = 60s
+smtpd_timeout = 60s
+smtpd_hard_error_limit = 10
+smtpd_soft_error_limit = 5
+default_process_limit = 50
+# Mailboxes live for hours, so do not hold undeliverable mail for days.
+maximal_queue_lifetime = 4h
+# The only delivery is the local LMTP hand-off to tempora-mailer. After a
+# mailer restart, retry within seconds rather than Postfix's internet-scale
+# defaults (5 min minimum backoff, 5 min queue scans), which delayed
+# in-flight messages by about 8 minutes in the Phase 10 recovery test.
+queue_run_delay = 15s
+minimal_backoff_time = 15s
+maximal_backoff_time = 5m
+bounce_queue_lifetime = 0
