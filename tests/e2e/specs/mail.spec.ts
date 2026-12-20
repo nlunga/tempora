@@ -90,10 +90,13 @@ test('mail is delivered on every configured domain, and only to the right inbox'
   const addresses: string[] = []
   for (const [i, domain] of DOMAINS.entries()) {
     const p = pages[i]
-    await p.goto('/')
+    // The page starts with a generated address, possibly on this domain:
+    // wait for the new one to replace it before reading it.
+    const first = await openHome(p)
     await p.getByLabel('Domain for the new address').selectOption(domain)
     await p.getByRole('button', { name: 'New address' }).click()
     const shown = p.getByRole('region', { name: 'Your temporary address' }).locator('p.font-mono').first()
+    await expect(shown).not.toHaveText(first)
     await expect(shown).toHaveText(new RegExp(`@${domain.replace(/\./g, '\\.')}$`))
     addresses.push((await shown.textContent())!.trim())
   }
