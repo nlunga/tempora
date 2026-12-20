@@ -78,7 +78,10 @@ type Store interface {
 	UpdateAdminPassword(ctx context.Context, id, hash string, at time.Time) error
 	UpdateAdminTOTP(ctx context.Context, id string, sealed []byte, at time.Time) error
 	UpdateAdminRole(ctx context.Context, id, role string, at time.Time) error
-	RecordAdminLoginFailure(ctx context.Context, id string, lockUntil *time.Time, at time.Time) (failures int, err error)
+	// RecordAdminLoginFailure counts a failed login and, in the same atomic
+	// update, locks the account until lockUntil once the count reaches
+	// maxFailures (parallel attempts cannot all see a stale count).
+	RecordAdminLoginFailure(ctx context.Context, id string, maxFailures int, lockUntil, at time.Time) (failures int, err error)
 	RecordAdminLoginSuccess(ctx context.Context, id string, at time.Time) error
 	DeleteAdminUser(ctx context.Context, id string) error
 
@@ -389,16 +392,13 @@ func (s *Service) consumeStep(userID string, step uint64) bool {
 }
 
 func (s *Service) fail(ctx context.Context, u StoredUser, now time.Time) error {
-	var lock *time.Time
-	if u.FailedAttempts+1 >= s.cfg.MaxFailures {
-		t := now.Add(s.cfg.LockoutDuration)
-		lock = &t
-	}
-	if _, err := s.store.RecordAdminLoginFailure(ctx, u.ID, lock, now); err != nil {
+	lock := now.Add(s.cfg.LockoutDuration)
+	failures, err := s.store.RecordAdminLoginFailure(ctx, u.ID, s.cfg.MaxFailures, lock, now)
+	if err != nil {
 		return err
 	}
 	details := map[string]any{}
-	if lock != nil {
+	if failures >= s.cfg.MaxFailures {
 		details["locked_until"] = lock.UTC().Format(time.RFC3339)
 	}
 	if err := s.audit.Record(ctx, u.Username, "admin.login_failed", "", details); err != nil {

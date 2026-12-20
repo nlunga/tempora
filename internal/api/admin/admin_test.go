@@ -236,3 +236,32 @@ func TestShortKeyRejected(t *testing.T) {
 		t.Fatal("short key accepted")
 	}
 }
+
+// Parallel wrong passwords must not get more guesses than MaxFailures: the
+// lock is decided by the same atomic update that counts the failure.
+func TestLockoutUnderParallelFailures(t *testing.T) {
+	svc, _, _ := setup(t)
+	ctx := context.Background()
+	if _, err := svc.CreateUser(ctx, "cli", "alice", "correct horse battery", admin.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	const attempts = 12
+	start := make(chan struct{})
+	errs := make(chan error, attempts)
+	for range attempts {
+		go func() {
+			<-start
+			_, _, err := svc.Login(ctx, "alice", "wrong password!!", "")
+			errs <- err
+		}()
+	}
+	close(start)
+	for range attempts {
+		if err := <-errs; !errors.Is(err, admin.ErrInvalidCredentials) && !errors.Is(err, admin.ErrLocked) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if _, _, err := svc.Login(ctx, "alice", "correct horse battery", ""); !errors.Is(err, admin.ErrLocked) {
+		t.Fatalf("after %d parallel failures the account is not locked: %v", attempts, err)
+	}
+}

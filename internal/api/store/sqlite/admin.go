@@ -96,14 +96,16 @@ func (s *Store) UpdateAdminRole(ctx context.Context, id, role string, at time.Ti
 	return s.updateAdmin(ctx, `UPDATE admin_users SET role = ?, updated_at = ? WHERE id = ?`, role, ms(at), id)
 }
 
-// RecordAdminLoginFailure increments the failure count and optionally
-// locks the account; it returns the new count.
-func (s *Store) RecordAdminLoginFailure(ctx context.Context, id string, lockUntil *time.Time, at time.Time) (int, error) {
+// RecordAdminLoginFailure increments the failure count, locks the
+// account once it reaches maxFailures, and returns the new count.
+func (s *Store) RecordAdminLoginFailure(ctx context.Context, id string, maxFailures int, lockUntil, at time.Time) (int, error) {
 	var n int
+	// SET expressions see the row's old values, so the lock decision and
+	// the increment happen together.
 	err := s.db.W.QueryRowContext(ctx, `
 		UPDATE admin_users SET failed_attempts = failed_attempts + 1,
-			locked_until = COALESCE(?, locked_until), updated_at = ?
-		WHERE id = ? RETURNING failed_attempts`, optMs(lockUntil), ms(at), id).Scan(&n)
+			locked_until = CASE WHEN failed_attempts + 1 >= ? THEN ? ELSE locked_until END, updated_at = ?
+		WHERE id = ? RETURNING failed_attempts`, maxFailures, ms(lockUntil), ms(at), id).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, admin.ErrNotFound
 	}
