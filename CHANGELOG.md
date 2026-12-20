@@ -12,6 +12,13 @@ What each phase verified is recorded in [CHECKLIST.md](CHECKLIST.md).
   deployment (fresh VPS to monitored production), configuration, backup
   and restore, maintenance, troubleshooting, performance, user manual,
   admin manual with screenshots, FAQ, threat model, contributing guide.
+- The documentation is served by the site itself at `/docs`, replacing
+  the short help page: every document, with screenshots and diagrams,
+  rendered at build time. Broken links, missing anchors or images, and
+  diagrams without their pre-rendered SVG fail the build. The built
+  frontend grows from 0.9 MB to 5.0 MB on disk (screenshots, diagrams,
+  page chunks and their compressed copies); visitors download a page's
+  files only when they open it, and the main bundle is unchanged.
 - Twelve Mermaid architecture diagrams in [`docs/diagrams/`](docs/diagrams/README.md),
   each checked by rendering it.
 - Real screenshots captured with Playwright (`sh tests/e2e/docs/capture.sh`).

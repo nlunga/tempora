@@ -75,9 +75,14 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
+# The documentation is rendered into the /docs pages at build time. Links
+# to source files outside docs/ are checked by CI, not here, because the
+# rest of the repository is not in this stage.
+COPY docs /docs
+COPY CHANGELOG.md /CHANGELOG.md
 # Public contact address shown on the privacy, terms and abuse pages.
 ARG TEMPORA_ABUSE_EMAIL=""
-RUN VITE_TEMPORA_ABUSE_EMAIL="$TEMPORA_ABUSE_EMAIL" npm run build
+RUN VITE_TEMPORA_ABUSE_EMAIL="$TEMPORA_ABUSE_EMAIL" TEMPORA_DOCS_CHECK_SOURCE_LINKS=false npm run build
 
 # ---------- Frontend + reverse proxy (Caddy, non-root, high ports) ----------
 FROM caddy:${CADDY_VERSION}-alpine AS web

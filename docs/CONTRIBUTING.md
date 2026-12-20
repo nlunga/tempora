@@ -98,7 +98,15 @@ baseline and the smoke test. Every job must pass.
 - **Documentation** changes with the code. If a screenshot changes,
   regenerate them all: `sh tests/e2e/docs/capture.sh` (needs built images;
   about 8 minutes, most of it waiting for a test mailbox to expire).
-  Diagrams are Mermaid in `docs/diagrams/`; check they render.
+  Diagrams are Mermaid blocks in the Markdown. After adding or editing
+  one, run `npm run docs:diagrams` in `web/` (needs Docker): it renders
+  the SVGs the site uses into `docs/diagrams/rendered/` and removes stale
+  ones. Commit them with the change.
+- **The site serves `docs/` at `/docs`.** The web build renders the
+  Markdown (`web/build/docs.ts`) and fails on a broken link or anchor, a
+  missing image, or a diagram without its SVG, so `npm run build` is also
+  the documentation link check. Raw HTML in Markdown is shown as text.
+  Navigation follows the sections of [docs/README.md](README.md).
 
 ## Branches and commits
 

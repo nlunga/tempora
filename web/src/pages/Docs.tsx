@@ -1,77 +1,146 @@
+import { BookOpen, ChevronDown } from 'lucide-react'
+import { Suspense, use, useEffect, useLayoutEffect, useState } from 'react'
+import { nav, pages, source } from 'virtual:tempora-docs'
+import { linkHandler, navigate } from '../lib/router'
 import { Page } from './Legal'
 
-const ORIGIN = typeof window !== 'undefined' ? window.location.origin : ''
+// The pages are the repository's docs/, rendered to HTML at build time
+// (build/docs.ts); each is a separate chunk loaded on first visit.
 
-export function Docs() {
-  const b = `${ORIGIN}/api/v1`
+type Loaded = { html: string } | null
+const cache = new Map<string, Promise<Loaded>>()
+
+function load(slug: string): Promise<Loaded> {
+  let p = cache.get(slug)
+  if (!p) {
+    p = pages[slug].load().catch(() => {
+      cache.delete(slug) // a new deployment may have replaced the chunk; allow a retry
+      return null
+    })
+    cache.set(slug, p)
+  }
+  return p
+}
+
+const hrefFor = (slug: string) => (slug ? `/docs/${slug}` : '/docs')
+
+export function Docs({ slug }: { slug: string }) {
+  const entry = pages[slug]
+
+  useEffect(() => {
+    document.title = `${entry ? entry.title : 'Page not found'} — Tempora`
+  }, [entry])
+
+  if (!entry) return <NotFound />
   return (
-    <Page eyebrow="Documentation" title="Using Tempora" intro="A quick guide to the site, plus the public API for testing and automation.">
-      <h2>Using the site</h2>
-      <ol>
-        <li>Open the home page. A temporary address is created for you automatically.</li>
-        <li>Copy it and use it wherever you need an email address.</li>
-        <li>Messages arrive in the inbox below the address within moments. You do not need to refresh.</li>
-        <li>Open a message to read it and download its attachments.</li>
-        <li>Extend the address if you need more time, create another one, or delete it when you are done.</li>
-      </ol>
-      <h3>Good to know</h3>
-      <ul>
-        <li>Your access to an inbox lives in this browser. Another browser or device cannot open it.</li>
-        <li>Messages open as plain text. Choose HTML to see the original layout, rendered on a separate site in a frame with scripts disabled.</li>
-        <li>Remote images (and the tracking pixels hidden among them) are blocked until you click “Load remote images”. Loading them lets the sender see your IP address and when you opened the email.</li>
-        <li>Live updates pause when the tab is in the background and resume, with anything you missed, when you return.</li>
-        <li>Tempora only receives mail. It cannot send or reply.</li>
-      </ul>
+    <div className="relative">
+      <div aria-hidden className="backdrop-glow pointer-events-none absolute inset-x-0 -top-16 h-80" />
+      <div className="relative mx-auto grid max-w-6xl gap-6 px-4 pt-8 sm:px-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12 lg:pt-14">
+        <DocsNav current={slug} />
+        <Suspense fallback={<div className="min-h-[60vh]" aria-busy="true" />}>
+          <DocContent key={slug} slug={slug} title={entry.title} file={entry.file} />
+        </Suspense>
+      </div>
+    </div>
+  )
+}
 
-      <h2>Public API</h2>
-      <p>
-        The site is built entirely on a versioned REST API under <code>/api/v1</code>, which you can use too. Responses are
-        JSON: <code>{'{"data": ...}'}</code> on success, <code>{'{"error": {"code", "message", "request_id"}}'}</code> on
-        failure. Creating an address returns its access key in a cookie, so use a cookie jar. State-changing requests must
-        include the header <code>X-Tempora-Request: 1</code>.
+function DocsNav({ current }: { current: string }) {
+  const [open, setOpen] = useState(false)
+  const [shownFor, setShownFor] = useState(current)
+  // Close the mobile list after moving to another document.
+  if (shownFor !== current) {
+    setShownFor(current)
+    setOpen(false)
+  }
+
+  const item = (slug: string, label: string) => (
+    <li key={slug}>
+      <a
+        href={hrefFor(slug)}
+        onClick={linkHandler(hrefFor(slug))}
+        aria-current={slug === current ? 'page' : undefined}
+        className={`block rounded-lg px-2.5 py-1.5 text-sm transition ${
+          slug === current ? 'bg-brand-500/10 font-medium text-brand-700 dark:text-brand-300' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
+        }`}
+      >
+        {label}
+      </a>
+    </li>
+  )
+
+  return (
+    <nav aria-label="Documentation" className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:pb-8">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="docs-nav-list"
+        onClick={() => setOpen((o) => !o)}
+        className="card flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-fg lg:hidden"
+      >
+        <span className="flex items-center gap-2">
+          <BookOpen className="size-4 text-brand-600 dark:text-brand-300" aria-hidden />
+          All documents
+        </span>
+        <ChevronDown className={`size-4 transition ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      <div
+        id="docs-nav-list"
+        className={`${open ? 'block' : 'hidden'} card mt-2 p-3 lg:mt-0 lg:block lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none`}
+      >
+        <ul>{item('', 'Overview')}</ul>
+        {nav.map((g) => (
+          <div key={g.title} className="mt-5">
+            <p className="px-2.5 text-xs font-semibold tracking-wide text-fg-subtle uppercase">{g.title}</p>
+            <ul className="mt-1.5">{g.slugs.map((s) => item(s, pages[s].title))}</ul>
+          </div>
+        ))}
+      </div>
+    </nav>
+  )
+}
+
+function DocContent({ slug, title, file }: { slug: string; title: string; file: string }) {
+  const doc = use(load(slug))
+
+  // Arriving with #anchor: scroll once the page is in the DOM.
+  useLayoutEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1))
+    if (id) document.getElementById(id)?.scrollIntoView()
+  }, [doc])
+
+  // Links between documents stay in the app instead of reloading it.
+  const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const href = (e.target as Element).closest('a')?.getAttribute('href')
+    if (!href?.startsWith('/docs') || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    navigate(href)
+  }
+
+  return (
+    <article className="min-w-0 pb-8">
+      <p className="eyebrow">Documentation</p>
+      <h1 className="mt-3 text-3xl font-semibold sm:text-4xl">{title}</h1>
+      {doc ? (
+        // Trusted HTML: generated at build time from the repository's own
+        // Markdown, with any raw HTML in it escaped (build/docs.ts).
+        <div className="prose-tm mt-8" onClick={onClick} dangerouslySetInnerHTML={{ __html: doc.html }} />
+      ) : (
+        <p role="alert" className="mt-8 text-fg-muted">
+          This page could not be loaded. Check your connection and{' '}
+          <a className="font-medium text-brand-600 underline dark:text-brand-300" href={hrefFor(slug)}>
+            reload
+          </a>
+          .
+        </p>
+      )}
+      <p className="mt-12 border-t border-line pt-4 text-sm text-fg-subtle">
+        Source:{' '}
+        <a className="underline underline-offset-2 hover:text-fg" href={source + file} rel="noopener noreferrer">
+          {file}
+        </a>
       </p>
-      <pre>
-        <code>{`B=${b}
-H='X-Tempora-Request: 1'
-
-# Create an address (the access key is saved in ./jar)
-curl -s -c jar -b jar -H "$H" -X POST $B/addresses
-
-# List its messages, newest first
-curl -s -b jar "$B/inbox/<addressId>?limit=20"
-
-# Read a message and download an attachment
-curl -s -b jar $B/messages/<messageId>
-curl -s -b jar -OJ $B/attachments/<attachmentId>
-
-# Delete the address and everything in it
-curl -s -b jar -H "$H" -X DELETE $B/addresses/<addressId>`}</code>
-      </pre>
-      <table>
-        <thead>
-          <tr><th>Endpoint</th><th>Purpose</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>GET /domains</code></td><td>Receiving domains you may choose from</td></tr>
-          <tr><td><code>POST /addresses</code></td><td>Create an address (optional body <code>{'{"domain": "..."}'}</code>)</td></tr>
-          <tr><td><code>GET /addresses</code></td><td>Addresses this client holds</td></tr>
-          <tr><td><code>POST /addresses/{'{id}'}/refresh</code></td><td>Extend the lifetime</td></tr>
-          <tr><td><code>DELETE /addresses/{'{id}'}</code></td><td>Delete an address and its messages</td></tr>
-          <tr><td><code>GET /inbox/{'{id}'}</code></td><td>Messages (<code>limit</code>, <code>cursor</code>, <code>q</code>, <code>sort</code>)</td></tr>
-          <tr><td><code>DELETE /inbox/{'{id}'}</code></td><td>Delete all messages</td></tr>
-          <tr><td><code>POST /inbox/{'{id}'}/delete</code></td><td>Delete selected messages</td></tr>
-          <tr><td><code>GET /messages/{'{id}'}</code></td><td>One message (marks it read)</td></tr>
-          <tr><td><code>DELETE /messages/{'{id}'}</code></td><td>Delete one message</td></tr>
-          <tr><td><code>POST /messages/{'{id}'}/preview</code></td><td>Single-use link to the sanitised HTML (<code>{'{"remote_images": false}'}</code>)</td></tr>
-          <tr><td><code>GET /attachments/{'{id}'}</code></td><td>Download an attachment</td></tr>
-          <tr><td><code>GET /events</code></td><td>Live updates (Server-Sent Events)</td></tr>
-        </tbody>
-      </table>
-      <p>
-        Requests are rate limited; a <code>429</code> response includes <code>Retry-After</code>. Requests for an address or
-        message you do not hold the key for return <code>404</code>, exactly as if it did not exist.
-      </p>
-    </Page>
+    </article>
   )
 }
 
