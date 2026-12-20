@@ -91,7 +91,7 @@ audit log (default `cli`).
 - **CSRF:** every change requires the `X-Tempora-Request` header plus a
   same-origin `Sec-Fetch-Site`/`Origin`, as in the public API.
 - **Network allowlist:** set `TEMPORA_ADMIN_ALLOWED_NETWORKS` (for example
-  `10.0.0.0/8, 203.0.113.7`) and every admin endpoint answers `404` to
+  `192.0.2.0/24, 203.0.113.7`, or your VPN's private range) and every admin endpoint answers `404` to
   other clients. Client addresses come from the trusted reverse proxy
   (`TEMPORA_TRUSTED_PROXIES`). Restricting the console to a VPN or office
   network is strongly recommended in production.
