@@ -2,12 +2,17 @@ import { lazy, Suspense, useEffect } from 'react'
 import { SiteFooter, SiteHeader } from './components/SiteChrome'
 import { ConfirmProvider, ToastProvider } from './components/ui'
 import { matchRoute, useLocationPath } from './lib/router'
-import { Docs, NotFound } from './pages/Docs'
 import { Home } from './pages/Home'
-import { Abuse, Privacy, Terms } from './pages/Legal'
 
-// The admin console is a separate chunk, fetched only on /admin.
+// Only the home page is in the main bundle. The admin console, the
+// documentation and the legal pages are separate chunks, fetched when
+// first visited.
 const Admin = lazy(() => import('./admin/Admin'))
+const Docs = lazy(() => import('./pages/Docs').then((m) => ({ default: m.Docs })))
+const NotFound = lazy(() => import('./pages/Docs').then((m) => ({ default: m.NotFound })))
+const Privacy = lazy(() => import('./pages/Legal').then((m) => ({ default: m.Privacy })))
+const Terms = lazy(() => import('./pages/Legal').then((m) => ({ default: m.Terms })))
+const Abuse = lazy(() => import('./pages/Legal').then((m) => ({ default: m.Abuse })))
 
 const TITLES: Record<string, string> = {
   privacy: 'Privacy policy',
@@ -50,11 +55,13 @@ export default function App() {
         <SiteHeader />
         <main id="main">
           {isWorkspace && <Home selectedId={route.name === 'message' ? route.messageId : null} />}
-          {route.name === 'privacy' && <Privacy />}
-          {route.name === 'terms' && <Terms />}
-          {route.name === 'abuse' && <Abuse />}
-          {route.name === 'docs' && <Docs />}
-          {route.name === 'not-found' && <NotFound />}
+          <Suspense fallback={<div className="min-h-[60vh]" aria-busy="true" />}>
+            {route.name === 'privacy' && <Privacy />}
+            {route.name === 'terms' && <Terms />}
+            {route.name === 'abuse' && <Abuse />}
+            {route.name === 'docs' && <Docs />}
+            {route.name === 'not-found' && <NotFound />}
+          </Suspense>
         </main>
         <SiteFooter />
       </ConfirmProvider>

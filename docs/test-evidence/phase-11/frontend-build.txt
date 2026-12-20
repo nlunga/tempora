@@ -1,0 +1,15 @@
+dist/index.html                                              0.97 kB │ gzip:  0.48 kB
+dist/assets/inter-vietnamese-wght-normal-DhWuCktV.woff2     10.30 kB
+dist/assets/inter-greek-ext-wght-normal-B3KD7d9_.woff2      11.33 kB
+dist/assets/inter-cyrillic-wght-normal-2agz58b6.woff2       18.78 kB
+dist/assets/inter-greek-wght-normal-Cya7PFu9.woff2          18.90 kB
+dist/assets/inter-cyrillic-ext-wght-normal-msQlbvh4.woff2   25.98 kB
+dist/assets/inter-latin-wght-normal-B-_oQOMI.woff2          48.36 kB
+dist/assets/inter-latin-ext-wght-normal-D1UEuuI2.woff2      85.16 kB
+dist/assets/index-B0MdkWP3.css                              57.31 kB │ gzip: 10.88 kB
+dist/assets/Docs-Ct28IDF1.js                                 5.75 kB │ gzip:  1.87 kB
+dist/assets/Legal-DfFJ86lp.js                               10.11 kB │ gzip:  3.67 kB
+dist/assets/QrCode-DZ_XylkH.js                              10.47 kB │ gzip:  4.01 kB
+dist/assets/Admin-BchdfYID.js                               32.84 kB │ gzip:  9.79 kB
+dist/assets/index-oAcfaghx.js                              297.58 kB │ gzip: 93.06 kB
+precompressed 406.4 KiB -> brotli 103.7 KiB, gzip 120.2 KiB

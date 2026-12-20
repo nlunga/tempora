@@ -1,0 +1,18 @@
+{
+  "mailboxes": 50,
+  "messages": 1000,
+  "concurrency": 20,
+  "attachment_bytes": 16384,
+  "smtp_accepted": 1000,
+  "smtp_errors": 0,
+  "smtp_temporary_failures_retried": 0,
+  "send_seconds": 9.265259,
+  "smtp_accepted_per_second": 107.93006434034925,
+  "smtp_avg_ms": 183.76847099999998,
+  "smtp_p95_ms": 1111.454,
+  "stored": 1000,
+  "duplicates": 0,
+  "missing": 0,
+  "all_stored_after_seconds": 10.123583167,
+  "stored_per_second": 98.7792546871858
+}

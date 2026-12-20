@@ -1,0 +1,4 @@
+/tempora-load-api-1 restarts=0 oom_killed=false status=running
+/tempora-load-mailer-1 restarts=0 oom_killed=false status=running
+/tempora-load-postfix-1 restarts=0 oom_killed=false status=running
+/tempora-load-web-1 restarts=0 oom_killed=false status=running

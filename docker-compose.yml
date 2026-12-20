@@ -57,6 +57,10 @@ services:
       TEMPORA_SITE_ADDRESS: ${TEMPORA_SITE_ADDRESS:-:8080}
       TEMPORA_PREVIEW_SITE_ADDRESS: ${TEMPORA_PREVIEW_SITE_ADDRESS:-:8090}
       TEMPORA_PREVIEW_ORIGIN: ${TEMPORA_PREVIEW_ORIGIN:-}
+      # Caddy's memory grows with open connections; the soft limit makes its
+      # GC work before the container limit is reached. Resource defaults in
+      # this file match deploy/profiles/2gb.env (sizes: docs/BENCHMARKS.md).
+      GOMEMLIMIT: ${TEMPORA_WEB_GOMEMLIMIT:-192MiB}
     volumes:
       - caddy_data:/data
       - caddy_config:/config
@@ -69,7 +73,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${TEMPORA_WEB_MEM_LIMIT:-128m}
+          memory: ${TEMPORA_WEB_MEM_LIMIT:-256m}
 
   api:
     <<: *hardening
@@ -171,7 +175,7 @@ services:
       TEMPORA_MAILER_FAILED_RETENTION: ${TEMPORA_MAILER_FAILED_RETENTION:-}
       TEMPORA_MAILER_API_CHECK_INTERVAL: ${TEMPORA_MAILER_API_CHECK_INTERVAL:-}
       TEMPORA_MAILER_SMTP_PROBE_ADDR: postfix:25
-      GOMEMLIMIT: ${TEMPORA_MAILER_GOMEMLIMIT:-150MiB}
+      GOMEMLIMIT: ${TEMPORA_MAILER_GOMEMLIMIT:-96MiB}
     secrets: [internal_token]
     volumes:
       - mailer_data:/data
@@ -182,7 +186,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${TEMPORA_MAILER_MEM_LIMIT:-192m}
+          memory: ${TEMPORA_MAILER_MEM_LIMIT:-128m}
 
   postfix:
     <<: *hardening
@@ -198,6 +202,7 @@ services:
       TEMPORA_SMTP_MESSAGE_SIZE_LIMIT: ${TEMPORA_SMTP_MESSAGE_SIZE_LIMIT:-10485760}
       TEMPORA_SMTP_MAX_RECIPIENTS: ${TEMPORA_SMTP_MAX_RECIPIENTS:-20}
       TEMPORA_SMTP_LIMIT_EXCEPTIONS: ${TEMPORA_SMTP_LIMIT_EXCEPTIONS:-}
+      TEMPORA_SMTP_PROCESS_LIMIT: ${TEMPORA_SMTP_PROCESS_LIMIT:-50}
       TEMPORA_MAILER_HOST: mailer
     ports:
       - "${TEMPORA_SMTP_PORT:-25}:25"
@@ -210,7 +215,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${TEMPORA_POSTFIX_MEM_LIMIT:-128m}
+          memory: ${TEMPORA_POSTFIX_MEM_LIMIT:-160m}
 
 networks:
   edge: {}

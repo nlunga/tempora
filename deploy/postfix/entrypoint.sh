@@ -21,12 +21,20 @@ case "$TEMPORA_MAILER_HOST" in
   ''|*[!A-Za-z0-9.-]*) echo "invalid TEMPORA_MAILER_HOST" >&2; exit 1 ;;
 esac
 : "${TEMPORA_SMTP_LIMIT_EXCEPTIONS:=}"
+: "${TEMPORA_SMTP_PROCESS_LIMIT:=50}"
+case "$TEMPORA_SMTP_PROCESS_LIMIT" in
+  ''|*[!0-9]*) echo "invalid TEMPORA_SMTP_PROCESS_LIMIT" >&2; exit 1 ;;
+esac
+if [ "$TEMPORA_SMTP_PROCESS_LIMIT" -lt 5 ] || [ "$TEMPORA_SMTP_PROCESS_LIMIT" -gt 500 ]; then
+  echo "TEMPORA_SMTP_PROCESS_LIMIT must be between 5 and 500" >&2; exit 1
+fi
 case "$TEMPORA_SMTP_LIMIT_EXCEPTIONS" in
   *[!]0-9A-Fa-f.:/[\ ,]*) echo "invalid TEMPORA_SMTP_LIMIT_EXCEPTIONS (networks in CIDR form only)" >&2; exit 1 ;;
 esac
 
 m="$TEMPORA_MAILER_HOST"
 postconf -e "myhostname = ${TEMPORA_MX_HOSTNAME}" \
+            "default_process_limit = ${TEMPORA_SMTP_PROCESS_LIMIT}" \
             "message_size_limit = ${TEMPORA_SMTP_MESSAGE_SIZE_LIMIT}" \
             "smtpd_recipient_limit = ${TEMPORA_SMTP_MAX_RECIPIENTS}" \
             "virtual_mailbox_domains = socketmap:inet:${m}:10025:domains" \

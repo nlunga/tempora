@@ -21,12 +21,28 @@ Set in `internal/platform/sqlitedb`:
   migrate` applies them without starting the server. `/api/v1/ready` fails if
   migrations are pending.
 
+## Concurrency
+
+- Each database has one writing process: the core API and the mailer each
+  serialise their own writes on one connection, so they never contend for a
+  file lock with each other. The only other writer is the `tempora-api` CLI
+  run inside the API container (operator commands), which waits up to
+  `busy_timeout` (5 s) for the lock.
+- Readers use WAL snapshots and never wait for the writer. Reader and writer
+  pool waits are reported on the admin overview (`database.writer`,
+  `database.readers`); the Phase 11 benchmarks record them under load
+  ([BENCHMARKS.md](BENCHMARKS.md)).
+- Write transactions are short: message ingestion is one transaction per
+  message; retention works in batches of 200; backups use `VACUUM INTO` on
+  their own connection and do not hold the write lock.
+- WAL checkpoints use SQLite's default automatic checkpoint (1,000 pages).
+
 ## Conventions (PostgreSQL readiness)
 
 | Concern | SQLite today | PostgreSQL mapping |
 |---|---|---|
 | Identifiers | `TEXT`, random 128-bit, Crockford base32 (26 chars). Never sequential. | `TEXT` (or `CHAR(26)`) |
-| Timestamps | `INTEGER` Unix epoch **milliseconds**, UTC | `BIGINT` (or `timestamptz` with conversion) |
+| Timestamps | `INTEGER` Unix epoch **milliseconds**, UTC | `BIGINT` (PostgreSQL `INTEGER` is 32-bit and overflows), or `timestamptz` with conversion |
 | Booleans | `INTEGER` with `CHECK (x IN (0,1))` | `BOOLEAN` |
 | Binary | `BLOB` | `BYTEA` |
 | Uniqueness errors | message match `UNIQUE constraint failed` | SQLSTATE `23505` |
@@ -34,7 +50,9 @@ Set in `internal/platform/sqlitedb`:
 
 All SQL lives in `internal/api/store/sqlite`; SQLite-specific spots are
 marked `PG:` in comments. Business packages (`domain`, `mailbox`, `message`,
-`retention`) depend only on interfaces.
+`retention`) depend only on interfaces. The verified state of PostgreSQL
+compatibility and the migration procedure are in
+[POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md).
 
 ## Core tables
 
@@ -78,7 +96,8 @@ rejected as expired.
 | `extension_count` | INTEGER | ≥ 0 |
 | `ended_at` | INTEGER NULL | set exactly when status ≠ `active` (CHECK) |
 
-- **Indexes:** UNIQUE(`address`); (`status`, `expires_at`) for the expiry sweep;
+- **Indexes:** UNIQUE(`address`); (`created_at`) for the overview's recent counts
+  (migration 00006); (`status`, `expires_at`) for the expiry sweep;
   partial (`ended_at`) WHERE NOT NULL for the tombstone purge; (`domain_id`).
 - **Retention:** active until `expires_at` (default 2h, extendable to 24h max).
   Tombstones are kept for `TEMPORA_MAILBOX_TOMBSTONE_RETENTION` (default 30
@@ -116,7 +135,9 @@ The keyed hash of each mailbox's access token.
 | `omitted_attachments` | INTEGER | ≥ 0; attachments not stored because of size/count limits |
 
 - **Indexes:** UNIQUE(`address_id`, `ingest_key`) makes redelivery idempotent;
-  (`address_id`, `received_at` DESC, `id` DESC) for keyset pagination.
+  (`address_id`, `received_at` DESC, `id` DESC) for keyset pagination;
+  (`received_at`, `size_bytes`) for the admin overview and alert checks
+  (migration 00006: summing stored sizes no longer reads every message row).
 - **Insert rule:** a message is only inserted while its mailbox is active and
   unexpired. This is checked inside the INSERT itself, so it is race-free.
 - **Retention:** deleted when the mailbox expires or is deleted, or by the user.
@@ -231,7 +252,9 @@ One row per (message, recipient).
 | `message_id` | stored message ID once delivered |
 | `received_at`, `created_at`, `updated_at` | |
 
-- **Indexes:** (`state`, `next_attempt_at`), (`updated_at`), (`spool_path`).
+- **Indexes:** (`state`, `next_attempt_at`, `id`) so a claim reads the next due
+  job without sorting the backlog (queue migration 00003), (`updated_at`),
+  (`spool_path`).
 - **Retention:** delivered and dropped jobs after `TEMPORA_MAILER_JOB_RETENTION`
   (24 h), failed jobs after `TEMPORA_MAILER_FAILED_RETENTION` (72 h). A spool
   file is removed once no unfinished or failed job references it.

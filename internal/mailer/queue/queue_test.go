@@ -3,6 +3,7 @@ package queue_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -233,5 +234,64 @@ func TestRecoverInterruptedIgnoresLeases(t *testing.T) {
 	}
 	if n, _ := q.RecoverInterrupted(ctx, t0.Add(time.Minute)); n != 2 {
 		t.Fatalf("re-claimed jobs are processing again; recovery should find %d", n)
+	}
+}
+
+func TestClaimTakesEarliestThenLowestID(t *testing.T) {
+	q, _ := open(t)
+	ctx := context.Background()
+	// Same receive time for all: the order falls to the job ID.
+	for c := byte('a'); c <= 'j'; c++ {
+		if _, err := q.Enqueue(ctx, msg(c, "x@d.test")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var prev string
+	for i := 0; i < 10; i++ {
+		j, err := q.Claim(ctx, t0, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.ID <= prev {
+			t.Fatalf("claim %d: id %s after %s", i, j.ID, prev)
+		}
+		prev = j.ID
+	}
+	if _, err := q.Claim(ctx, t0, time.Minute); !errors.Is(err, queue.ErrNotFound) {
+		t.Fatalf("drained queue claim = %v", err)
+	}
+}
+
+// BenchmarkClaimBacklog claims from a queue holding 5,000 due jobs.
+func BenchmarkClaimBacklog(b *testing.B) {
+	db, err := sqlitedb.Open(context.Background(), filepath.Join(b.TempDir(), "q.db"), sqlitedb.Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Migrate(context.Background(), queue.Migrations()); err != nil {
+		b.Fatal(err)
+	}
+	q, ctx := queue.New(db), context.Background()
+	const backlog = 5000
+	rcpts := make([]string, backlog)
+	for i := range rcpts {
+		rcpts[i] = fmt.Sprintf("r%d@d.test", i)
+	}
+	if _, err := q.Enqueue(ctx, msg('a', rcpts...)); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		j, err := q.Claim(ctx, t0, time.Minute)
+		if err != nil {
+			b.Fatal(err)
+		}
+		// Put it back so the backlog stays at 5,000.
+		b.StopTimer()
+		if err := q.Retry(ctx, j.ID, "bench", t0, t0); err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
 	}
 }

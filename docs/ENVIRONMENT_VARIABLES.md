@@ -162,3 +162,4 @@ secret by hand.
 | `TEMPORA_SMTP_PORT` | `25` | Host port for SMTP. |
 | `TEMPORA_SECRETS_DIR` | `./secrets` | Directory containing secret files. |
 | `TEMPORA_*_MEM_LIMIT`, `TEMPORA_*_GOMEMLIMIT`, `TEMPORA_LOG_MAX_*` | see `deploy/profiles/*.env` | Resource limits set by the deployment profile. |
+| `TEMPORA_SMTP_PROCESS_LIMIT` | `50` | Postfix `default_process_limit` (5–500): the most concurrent processes per Postfix service, including SMTP sessions. Further connections wait until a process is free. The 1gb profile sets 20, the 4gb profile 100. |

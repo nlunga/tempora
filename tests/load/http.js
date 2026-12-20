@@ -16,8 +16,8 @@ const ALL_SCENARIOS = {
   visitors: { executor: 'constant-arrival-rate', exec: 'visitor', rate: Number(__ENV.VISITOR_RATE || 20), timeUnit: '1s', duration: DURATION, preAllocatedVUs: 50, maxVUs: 200 },
   // New addresses being generated.
   create: { executor: 'constant-arrival-rate', exec: 'create', rate: Number(__ENV.CREATE_RATE || 5), timeUnit: '1s', duration: DURATION, preAllocatedVUs: 20, maxVUs: 100 },
-  // Open inboxes refreshing every 2 s (the polling fallback; live
-  // updates normally use the event stream).
+  // Open inboxes refreshing every 1-3 s: a request-rate test. The app
+  // itself uses the event stream and polls every 15 s only as a fallback.
   inbox: { executor: 'constant-vus', exec: 'inbox', vus: Number(__ENV.INBOX_VUS || 100), duration: DURATION },
   // Opening messages and downloading attachments.
   read: { executor: 'constant-arrival-rate', exec: 'read', rate: Number(__ENV.READ_RATE || 20), timeUnit: '1s', duration: DURATION, preAllocatedVUs: 30, maxVUs: 150 },
@@ -58,7 +58,8 @@ export function inbox() {
   const s = seeds[(__VU - 1) % seeds.length]
   const r = http.get(`${BASE}/api/v1/inbox/${s.mailbox_id}?limit=50`, { headers: { Cookie: s.cookie }, tags: { name: 'inbox' } })
   check(r, { 'inbox 200': (x) => x.status === 200 })
-  sleep(2)
+  // 1-3 s, mean 2 s: real tabs are not synchronised, so neither are these.
+  sleep(1 + 2 * Math.random())
 }
 
 export function read() {

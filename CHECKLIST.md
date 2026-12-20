@@ -21,14 +21,14 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - [x] Container hardening: non-root, read-only rootfs, `cap_drop: ALL`, no-new-privileges (Postfix exception documented)
 - [x] Network separation: only web (80/443) and postfix (25) publish ports; internal API unreachable from host
 - [x] Postfix fail-closed: rejects every recipient, no relay, VRFY disabled (verified with a real SMTP session)
-- [x] Resource profiles 1gb / 2gb / 4gb (starting values; to be measured in Phase 11)
+- [x] Resource profiles 1gb / 2gb / 4gb (measured and tuned in Phase 11)
 - [x] Makefile, `.env.example`, secret generation, smoke test script
 - [x] golangci-lint with depguard component-boundary rules (violation detection verified)
-- [x] CI workflow (validated with actionlint; **not yet executed on GitHub**)
+- [x] CI workflow (validated with actionlint; runs on GitHub)
 
 ### Open items carried forward
 - [x] **Security (Phase 9):** Trivy HIGH findings in third-party layers. Caddy is now rebuilt from source with the current Go toolchain and patched `x/net`/`compress` (10 findings cleared); busybox fixes are not yet published by Alpine (dated exception in `.trivyignore.yaml`). All image scans now block CI.
-- [ ] CI run on GitHub after first push
+- [x] CI run on GitHub after first push (passing; e.g. run 50519784828 on `756daad`)
 
 ## Phase 3 — Database and mailbox foundation ✅
 - [x] Schema migration 00002: domains, addresses (with tombstones), credentials, messages, attachments — STRICT, CHECK and FK constraints, indexes
@@ -177,6 +177,20 @@ A box is ticked only when working behaviour has been verified, not when code mer
 ### Notes
 - Load ran on one laptop with the 2 GB profile; numbers describe that machine, not a production server.
 - Postfix peaked at 105 of 128 MiB under load (review in Phase 11). Mailbox key rotation is not wired into compose (Phase 12). Frontend coverage is not measured.
-## Phase 11 — Optimisation and database readiness
+## Phase 11 — Optimisation and database readiness ✅
+- [x] Memory and CPU measured per container, idle and under each load phase, on all three profiles (1, 2 and 4 CPUs)
+- [x] Database: query-plan review of every store query; indexes for the admin overview (core migration 00006: 87–146 ms → 3.7–6.8 ms at 60,000 messages) and the queue claim (queue migration 00003: 1.2 ms → 85 µs at 5,000 due jobs)
+- [x] Frontend: docs and legal pages lazy-loaded; brotli/gzip files written at build time and served by Caddy (main bundle 79 KB brotli)
+- [x] Email processing: SMTP throughput, 6 MiB attachments and crash recovery measured per profile; Postfix process limit configurable (`TEMPORA_SMTP_PROCESS_LIMIT`)
+- [x] Low-resource tuning: profile limits set from measured peaks; Caddy `GOMEMLIMIT`; web OOM kill at overload found and fixed; compose defaults equal the 2gb profile
+- [x] Concurrency: polling capacity ramp and 2,000 live-update streams per profile; SQLite writer/reader waits recorded; concurrency section in DATABASE.md
+- [x] PostgreSQL readiness: migrations, all 70 statements and a data round trip checked on PostgreSQL 16 and 17 (`tests/postgres/check.sh`); migration procedure in POSTGRESQL_MIGRATION.md. **PostgreSQL is not supported**: there is no PostgreSQL store
+- [x] Benchmark report with exact environment and evidence (`docs/BENCHMARKS.md`, `docs/test-evidence/phase-11/`)
+- [x] Load tool fixes: SMTP session deadlines in `smtpload`; capacity ramp before cleanup; new phases (idle, large messages, capacity, streams)
+
+### Open items carried forward
+- Benchmarks ran on Docker Desktop (Apple M3 Pro); not repeated on a Linux VPS. SMTP through Docker Desktop's port forwarder stalled some connections at the 1gb process limit; not tested on Linux.
+- Live streams and heavy polling were not measured at the same time; Caddy's per-stream memory is not measured.
+- Mailbox key rotation is not wired into compose (Phase 12). Frontend coverage is not measured.
 ## Phase 12 — Documentation
 ## Phase 13 — Final review
