@@ -114,9 +114,9 @@ export function Workspace({ selectedId }: { selectedId: string | null }) {
         <section
           id="inbox"
           aria-label="Inbox"
-          className="card grid min-h-[28rem] overflow-hidden lg:h-[42rem] lg:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]"
+          className="card grid min-h-[28rem] grid-cols-1 overflow-hidden lg:h-[42rem] lg:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]"
         >
-          <div className={`${selectedId ? 'hidden lg:flex' : 'flex'} min-h-0 flex-col lg:border-r lg:border-line`}>
+          <div className={`${selectedId ? 'hidden lg:flex' : 'flex'} min-h-0 min-w-0 flex-col lg:border-r lg:border-line`}>
             <InboxPanel inbox={inbox} mailbox={mb.active} selectedId={selectedId} />
           </div>
           <div className={`${selectedId ? 'flex' : 'hidden lg:flex'} min-h-0 min-w-0 flex-col`}>
