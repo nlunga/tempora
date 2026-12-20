@@ -4,11 +4,13 @@ Tempora is a privacy-first disposable email platform: visit the site, get an
 instant temporary address, and receive genuine email in a live inbox that
 expires automatically.
 
-> **Status: Phase 12 of 13 (documentation).** Mailboxes, real email
-> reception on multiple domains, the web app, isolated HTML previews,
-> administration and monitoring, security hardening, tests and benchmarks
-> are in place. It has not yet been deployed to a public server. See
-> [CHECKLIST.md](CHECKLIST.md) for exactly what is implemented and verified.
+> **Status: all 13 phases complete.** Mailboxes, real email reception on
+> multiple domains, the web app, isolated HTML previews, administration and
+> monitoring, security hardening, tests, benchmarks and documentation are in
+> place. It has not yet been deployed to a public server. See
+> [CHECKLIST.md](CHECKLIST.md) for exactly what is implemented and verified,
+> and the [production readiness report](docs/PRODUCTION_READINESS.md) for
+> the infrastructure steps that remain.
 
 ![The Tempora inbox](docs/screenshots/04-inbox.png)
 
@@ -25,6 +27,21 @@ Tempora is three independently deployable components:
 The components share only `internal/contract` (the versioned internal API)
 and `internal/platform` (infrastructure helpers). Import boundaries are
 enforced by `depguard` in CI. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Server setup (Linux)
+
+On a fresh Ubuntu or Debian server, `setup.sh` checks the requirements,
+installs what is missing (Docker, Compose, git, make, …), prepares the
+project in `/opt/tempora` and starts it once `.env` is configured:
+
+```sh
+git clone https://github.com/nlunga/tempora.git /opt/tempora
+cd /opt/tempora
+sudo ./setup.sh --check       # report only
+sudo ./setup.sh               # install, prepare, start when ready
+```
+
+Details: [INSTALLATION.md](docs/INSTALLATION.md#automated-server-setup).
 
 ## Quick start (local, Docker)
 

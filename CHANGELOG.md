@@ -5,6 +5,19 @@ follow the development phases merged into `develop`, with the merge
 commit. **Upgrade steps** marks anything an existing installation must do.
 What each phase verified is recorded in [CHECKLIST.md](CHECKLIST.md).
 
+## Unreleased: automated server setup
+
+### Added
+- `setup.sh`: checks that a Linux server meets the requirements, installs
+  missing software (Docker from Docker's repository, git, make, curl, …),
+  makes sure the project is in `/opt/tempora`, creates the operator user,
+  prepares `.env` and the secrets, validates the production settings and
+  starts the stack. See
+  [INSTALLATION.md](docs/INSTALLATION.md#automated-server-setup).
+
+### Upgrade steps
+- None.
+
 ## Unreleased: Phase 13, final review
 
 ### Added
