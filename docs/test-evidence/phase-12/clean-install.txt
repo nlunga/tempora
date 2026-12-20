@@ -1,0 +1,21 @@
+# docs/INSTALLATION.md "Local trial", followed in a fresh clone of feature/phase-12-documentation
+# 2026-12-20T08:43Z, Docker 28.0.4, macOS host (Docker Desktop)
+# Deviations from the guide, needed only to run beside other stacks on this machine:
+#   COMPOSE_PROJECT_NAME=tempora-install; ports 8488/8843/2925/8489 instead of 8088/8443/2525/8089.
+
+== First attempt (commit 65381a6 and earlier)
+cp .env.example .env; make secrets; (append local values); make up
+make up exit 2: dependency failed to start: container tempora-install-api-1 is unhealthy
+api log: tempora-api: invalid configuration:
+         TEMPORA_DOMAIN_EXPECTED_MX: invalid domain name "localhost"
+Cause: .env.example shipped TEMPORA_MX_HOSTNAME=localhost (fixed in 9458953).
+
+== Second attempt (commit 9458953)
+make secrets:  internal_token, mailbox_key, admin_key, mailbox_previous_key (empty); directory 0700, files 0444
+make up:       exit 0
+make ps:       api, mailer, postfix, web all (healthy)
+make smoke:    20 ok, 0 FAIL
+mail:          address 6cq3a3e56pws@local.test; message sent with the guide's Python snippet;
+               inbox total 1, subject "Hello" (2 s later)
+first admin:   make admin ARGS="users add alice --role=admin" -> Created alice (admin).
+teardown:      make down; docker compose down -v -> volumes removed (0 left)
