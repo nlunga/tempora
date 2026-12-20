@@ -126,7 +126,8 @@ retention covers: [DATABASE.md](DATABASE.md#retention-worker) and
 ### Admin console access
 
 ```sh
-TEMPORA_ADMIN_ALLOWED_NETWORKS=10.8.0.0/24,198.51.100.7
+# Your VPN or office range and one fixed address (documentation examples).
+TEMPORA_ADMIN_ALLOWED_NETWORKS=192.0.2.0/24,198.51.100.7
 TEMPORA_ADMIN_IDLE_TIMEOUT=30m
 TEMPORA_ADMIN_SESSION_LIFETIME=12h
 ```
