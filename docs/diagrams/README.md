@@ -1,7 +1,9 @@
 # Architecture diagrams
 
-Mermaid diagrams; GitHub renders them in place. Each was checked by
-rendering it with mermaid-cli.
+Mermaid diagrams; GitHub renders them in place. The site's `/docs` pages
+show pre-rendered SVGs from [`rendered/`](rendered/), named after a hash
+of each diagram's source; after editing a diagram, run
+`npm run docs:diagrams` in `web/` (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
 | Diagram | Shows |
 |---|---|

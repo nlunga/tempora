@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build && node scripts/precompress.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
+    "docs:diagrams": "node build/render-diagrams.ts",
     "test": "vitest run",
     "typecheck": "tsc -b --noEmit"
   },
@@ -28,7 +29,9 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "github-slugger": "^2.0.0",
     "jsdom": "^31.3.0",
+    "marked": "^18.4.2",
     "oxlint": "^1.97.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.3",
