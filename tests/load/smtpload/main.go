@@ -20,6 +20,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/smtp"
@@ -187,7 +188,7 @@ func run() error {
 // retried after a pause; permanent failures (5xx) are returned at once.
 func sendWithRetry(ctx context.Context, addr, to string, msg []byte, retries *int64) error {
 	for attempt := 0; ; attempt++ {
-		err := smtp.SendMail(addr, nil, "load@example.org", []string{to}, msg)
+		err := sendOnce(ctx, addr, to, msg)
 		if err == nil {
 			return nil
 		}
@@ -206,6 +207,47 @@ func sendWithRetry(ctx context.Context, addr, to string, msg []byte, retries *in
 		}
 	}
 }
+
+// sendOnce runs one SMTP conversation under a deadline. Without one, a
+// connection that is accepted but never greeted (seen through Docker
+// Desktop's port forwarder while Postfix was at its process limit) blocks
+// forever; real servers give up and retry, and so does this.
+func sendOnce(ctx context.Context, addr, to string, msg []byte) error {
+	d := net.Dialer{Timeout: 10 * time.Second}
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(sessionTimeout)); err != nil {
+		return err
+	}
+	host, _, _ := net.SplitHostPort(addr)
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return err
+	}
+	if err := c.Mail("load@example.org"); err != nil {
+		return err
+	}
+	if err := c.Rcpt(to); err != nil {
+		return err
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.Quit()
+}
+
+// sessionTimeout bounds one SMTP conversation, greeting included.
+const sessionTimeout = 2 * time.Minute
 
 func emit(rep report, err error) error {
 	enc := json.NewEncoder(os.Stdout)

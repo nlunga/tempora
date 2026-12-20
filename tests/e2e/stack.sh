@@ -17,7 +17,7 @@ state="$here/.stack/$project"
 
 compose() {
   docker compose -p "$project" -f "$root/docker-compose.yml" \
-    --env-file "$state/e2e.env" --env-file "$root/deploy/profiles/2gb.env" "$@"
+    --env-file "$state/e2e.env" --env-file "$root/deploy/profiles/${E2E_PROFILE:-2gb}.env" "$@"
 }
 
 case "${1:-}" in
@@ -48,6 +48,11 @@ ENV
     sh "$root/deploy/scripts/generate-secrets.sh" "$state/secrets" >/dev/null
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     compose up -d --no-build --wait --wait-timeout 180
+    # Optionally confine the whole stack to a set of CPUs (e.g. "0" for a
+    # 1-vCPU server), as on a small VPS where all services share the cores.
+    if [ -n "${E2E_CPUSET:-}" ]; then
+      docker update --cpuset-cpus "$E2E_CPUSET" $(compose ps -q) >/dev/null
+    fi
     ;;
   down)
     if [ -f "$state/e2e.env" ]; then compose down -v --remove-orphans; fi
