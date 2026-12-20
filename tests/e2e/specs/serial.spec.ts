@@ -19,6 +19,11 @@ function stat(page: Page, label: string) {
   return page.locator(`dt:text-is("${label}")`).locator('xpath=following-sibling::dd[1]')
 }
 
+// The line under a statistic, e.g. "3 created in 1 h".
+function hint(page: Page, label: string) {
+  return page.locator(`dt:text-is("${label}")`).locator('xpath=following-sibling::dd[2]')
+}
+
 test('admin sign-in rejects a wrong password', async ({ page }) => {
   await page.goto('/admin')
   await page.getByLabel('Username').fill(ADMIN_USER)
@@ -30,11 +35,14 @@ test('admin sign-in rejects a wrong password', async ({ page }) => {
 
 test('admin overview shows the real operational numbers', async ({ page, browser }) => {
   await signIn(page)
-  const before = (await (await page.request.get('/api/v1/admin/overview')).json()).data.overview
-  await expect(stat(page, 'Stored messages')).toHaveText(String(before.volume.messages))
-  await expect(stat(page, 'Active mailboxes')).toHaveText(String(before.volume.active_mailboxes))
+  const overview = async () => (await (await page.request.get('/api/v1/admin/overview')).json()).data.overview
+  const before = await overview()
+  // Mailboxes from earlier tests expire while this runs (5-minute
+  // lifetime), so the totals can fall; the last-hour counters only grow.
+  await expect(hint(page, 'Active mailboxes')).toHaveText(`${before.volume.mailboxes_created_last_hour} created in 1 h`)
+  await expect(hint(page, 'Stored messages')).toHaveText(`${before.volume.messages_received_last_hour} received in 1 h`)
 
-  // Cause activity as a visitor, then the numbers move by exactly that.
+  // Cause activity as a visitor, then the counters move by exactly that.
   const visitor = await browser.newPage()
   const address = await openHome(visitor)
   const subject = unique('Counted')
@@ -43,9 +51,17 @@ test('admin overview shows the real operational numbers', async ({ page, browser
   await visitor.close()
 
   await page.reload()
-  await expect(stat(page, 'Stored messages')).toHaveText(String(before.volume.messages + 1))
-  await expect(stat(page, 'Active mailboxes')).toHaveText(String(before.volume.active_mailboxes + 1))
+  await expect(hint(page, 'Active mailboxes')).toHaveText(`${before.volume.mailboxes_created_last_hour + 1} created in 1 h`)
+  await expect(hint(page, 'Stored messages')).toHaveText(`${before.volume.messages_received_last_hour + 1} received in 1 h`)
   await expect(stat(page, 'Domains receiving')).toHaveText('2/2')
+  // The totals shown are the server's figures (retried in case a mailbox
+  // expires between the two reads).
+  await expect(async () => {
+    await page.reload()
+    const now = await overview()
+    await expect(stat(page, 'Stored messages')).toHaveText(String(now.volume.messages), { timeout: 2_000 })
+    await expect(stat(page, 'Active mailboxes')).toHaveText(String(now.volume.active_mailboxes), { timeout: 2_000 })
+  }).toPass({ timeout: 20_000 })
 })
 
 test('disabling a domain removes it from visitors; enabling restores it', async ({ page, browser }) => {
