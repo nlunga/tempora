@@ -5,6 +5,32 @@ follow the development phases merged into `develop`, with the merge
 commit. **Upgrade steps** marks anything an existing installation must do.
 What each phase verified is recorded in [CHECKLIST.md](CHECKLIST.md).
 
+## Unreleased: Phase 13, final review
+
+### Added
+- [Production readiness report](docs/PRODUCTION_READINESS.md) and the
+  [Phase 13 audit](docs/CODE_REVIEW.md) (six review passes).
+- CI publishes ZAP findings as a check annotation when the scan fails.
+
+### Fixed
+- Admin accounts were not locked when wrong passwords arrived in
+  parallel: the lock is now decided in the same update that counts the
+  failure.
+- Both services refuse to start on a database a newer release migrated
+  (`database schema is newer than this release …`), instead of running on
+  a schema they do not know after a rollback.
+- Subtle text met WCAG AA contrast nowhere in the light theme (4.27–4.49:1);
+  it is darker now, and axe reports no WCAG 2.1 A/AA violations at
+  360–1920 px.
+- On small phones the address no longer breaks mid-word; it wraps after
+  the `@`.
+- Documentation examples use documentation IP ranges, and the admin
+  sign-in that the docs link to is an accepted informational ZAP finding.
+
+### Upgrade steps
+- None. Rolling back to a release before this one across a migration
+  still needs the pre-update backup restored first.
+
 ## Unreleased: Phase 12, documentation
 
 ### Added

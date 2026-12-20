@@ -1,5 +1,11 @@
 # Tempora documentation
 
+## Status
+
+| Document | Contents |
+|---|---|
+| [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) | Verdict, acceptance criteria with evidence, test results, outstanding infrastructure, known limitations |
+
 ## Using Tempora
 
 | Document | Contents |
@@ -43,6 +49,7 @@
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Assets, trust boundaries, threats and controls, residual risks |
 | [EMAIL_PREVIEW_SECURITY.md](EMAIL_PREVIEW_SECURITY.md) | How HTML email is isolated: preview origin, tickets, sanitiser, CSP, sandbox |
 | [SECURITY_REVIEW.md](SECURITY_REVIEW.md) | Phase 9 review: findings, fixes, tool results |
+| [CODE_REVIEW.md](CODE_REVIEW.md) | Phase 13 final audit: six review passes, findings, fixes, evidence |
 
 ## Developing and testing
 
