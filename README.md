@@ -73,7 +73,8 @@ CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 
 ## Documentation
 
-Start at the [documentation index](docs/README.md). The most used:
+Start at the [documentation index](docs/README.md); a running site also
+serves all of it at `/docs`. The most used:
 
 | Document | For |
 |---|---|

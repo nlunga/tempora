@@ -202,6 +202,7 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - [x] Clean install: INSTALLATION.md followed in a fresh clone (`test-evidence/phase-12/clean-install.txt`). It found that `.env.example` did not start (`TEMPORA_MX_HOSTNAME=localhost` rejected as expected MX, since Phase 4); fixed, and CI now starts from `.env.example`
 - [x] Fixed on the way: mobile inbox overflow (found in the screenshots; e2e check added and shown to fail without the fix); docs that said Postfix retries lost queue mail, that TOTP codes could be replayed, and suggested an AAAA record although Postfix listens on IPv4 only; orphaned rows in ENVIRONMENT_VARIABLES.md
 - [x] Link check: 234 relative links and anchors resolve
+- [x] Added after the phase review: the site serves the whole documentation at `/docs` (rendered at build time; diagrams pre-rendered to SVG because the CSP forbids inline styles). The build fails on broken links, anchors, images or unrendered diagrams; unit tests, a desktop and a mobile e2e test, and a browser check (no CSP or console errors, every image decodes)
 - [x] Gates: Go race tests, golangci-lint (0), govulncheck (none), web 41 tests, build, npm audit (0), gitleaks (only ignored load-test results), e2e 20/20 on 2 CPUs
 
 ### Notes
