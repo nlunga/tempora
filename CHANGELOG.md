@@ -5,6 +5,20 @@ follow the development phases merged into `develop`, with the merge
 commit. **Upgrade steps** marks anything an existing installation must do.
 What each phase verified is recorded in [CHECKLIST.md](CHECKLIST.md).
 
+## Unreleased: single-use authenticator codes across restarts
+
+### Fixed
+- An admin authenticator (TOTP) code used in the 90 seconds before an API
+  restart could be used once more after it: the record of used codes was
+  kept in memory. It is now stored per account and consumed atomically,
+  so each code works once, also after a restart and when sign-ins arrive
+  in parallel (security review L-2 residual).
+
+### Upgrade steps
+- None. Core migration 00007 adds a column to `admin_users` and runs
+  automatically at startup. Rolling back to an earlier release needs the
+  pre-update backup restored (it refuses the newer schema).
+
 ## Unreleased: automated server setup
 
 ### Added

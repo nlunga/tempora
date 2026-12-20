@@ -221,6 +221,10 @@ A box is ticked only when working behaviour has been verified, not when code mer
 - [x] CI: ZAP findings published as annotations; the two ZAP warnings caused by serving the docs resolved (private-IP examples fixed; admin sign-in rule accepted as informational)
 - [x] Production readiness report: [PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md) (acceptance criteria with evidence, deliverables, outstanding infrastructure, limitations)
 
+### After Phase 13
+- [x] `setup.sh`: automated Linux server checks, installation and setup (tested in fresh Ubuntu 24.04 and Debian 12 containers; the start step not yet on a real server)
+- [x] Admin TOTP codes single-use across API restarts: last accepted step stored per account (core migration 00007), consumed by one conditional `UPDATE`; the restart test fails against the old in-memory version and passes with the fix; parallel sign-ins with one code: exactly one succeeds
+
 ### Outstanding (external infrastructure, see the readiness report)
 - VPS, public DNS and MX, reverse DNS, publicly trusted certificates, a separate registrable preview domain, alert webhook target, off-site backup copies, benchmarks on the target VPS.
 - `.trivyignore.yaml` busybox exceptions expire 2027-01-19.

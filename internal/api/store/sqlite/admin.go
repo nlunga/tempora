@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/nlunga/tempora/internal/api/admin"
@@ -88,7 +89,37 @@ func (s *Store) UpdateAdminTOTP(ctx context.Context, id string, sealed []byte, a
 	if len(sealed) > 0 {
 		v = sealed
 	}
-	return s.updateAdmin(ctx, `UPDATE admin_users SET totp_secret = ?, updated_at = ? WHERE id = ?`, v, ms(at), id)
+	return s.updateAdmin(ctx, `UPDATE admin_users SET totp_secret = ?, totp_last_step = NULL, updated_at = ? WHERE id = ?`, v, ms(at), id)
+}
+
+// ConsumeAdminTOTPStep stores step as the last accepted TOTP time step if
+// it is later than the stored one. The condition and the write are one
+// statement, so parallel sign-ins with the same code cannot both succeed.
+func (s *Store) ConsumeAdminTOTPStep(ctx context.Context, id string, step uint64) (bool, error) {
+	if step > math.MaxInt64 {
+		return false, nil
+	}
+	res, err := s.db.W.ExecContext(ctx, `
+		UPDATE admin_users SET totp_last_step = ?
+		WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)`, int64(step), id, int64(step))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n == 1 {
+		return true, nil
+	}
+	// No row changed: an older or replayed step, or no such account.
+	var exists int
+	if err := s.db.W.QueryRowContext(ctx, `SELECT 1 FROM admin_users WHERE id = ?`, id).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return false, admin.ErrNotFound
+	} else if err != nil {
+		return false, err
+	}
+	return false, nil
 }
 
 // UpdateAdminRole changes the role.

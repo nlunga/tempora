@@ -69,9 +69,14 @@ returned immediately, so timing could reveal that an account exists.
 A TOTP code observed by an attacker who also had the password could be
 replayed for up to 90 seconds. *Fix (`342df43`):* the matched time step
 is recorded per account, and that step or an earlier one is refused.
-*Test:* `TestMFA` (replay, earlier code, next code). *Residual:* the
-record is in memory, so a code from the 90 seconds before an API restart
-could be used once more.
+*Test:* `TestMFA` (replay, earlier code, next code). *Residual, since
+fixed:* the record was kept in memory, so a code from the 90 seconds
+before an API restart could be used once more. It is now stored per
+account (core migration 00007) and consumed by one conditional `UPDATE`,
+which also refuses parallel sign-ins with the same code. *Tests:*
+`TestMFACodeNotReplayableAfterRestart` (fails against the in-memory
+version), `TestMFACodeSingleUseUnderParallelLogins`,
+`TestConsumeAdminTOTPStep`.
 
 ### L-3 — Unbounded line reads in the mailer's Postfix protocols · Low · Fixed
 

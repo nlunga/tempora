@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/nlunga/tempora/internal/platform/ids"
@@ -76,7 +75,13 @@ type Store interface {
 	AdminUserByID(ctx context.Context, id string) (StoredUser, error)
 	ListAdminUsers(ctx context.Context) ([]User, error)
 	UpdateAdminPassword(ctx context.Context, id, hash string, at time.Time) error
+	// UpdateAdminTOTP sets or clears the sealed secret and forgets the last
+	// accepted time step (codes from an old secret are invalid anyway).
 	UpdateAdminTOTP(ctx context.Context, id string, sealed []byte, at time.Time) error
+	// ConsumeAdminTOTPStep records step as the last accepted TOTP time step
+	// and reports true, or reports false if that step or a later one was
+	// already accepted. It must decide and record in one atomic operation.
+	ConsumeAdminTOTPStep(ctx context.Context, id string, step uint64) (bool, error)
 	UpdateAdminRole(ctx context.Context, id, role string, at time.Time) error
 	// RecordAdminLoginFailure counts a failed login and, in the same atomic
 	// update, locks the account until lockUntil once the count reaches
@@ -117,18 +122,12 @@ type Service struct {
 	sealer *sealer // nil when TEMPORA_ADMIN_KEY is not configured
 	hasher *hasher
 	now    func() time.Time
-
-	// usedSteps holds the last TOTP time step accepted per user, so a code
-	// cannot be replayed within its validity window. In memory: after a
-	// restart a code seen in the previous 90 seconds could be reused once.
-	stepsMu   sync.Mutex
-	usedSteps map[string]uint64
 }
 
 // New returns a service. key (TEMPORA_ADMIN_KEY) seals TOTP secrets; it
 // may be empty, in which case MFA cannot be enabled or verified.
 func New(store Store, audit Auditor, cfg Config, key string) (*Service, error) {
-	s := &Service{store: store, audit: audit, cfg: cfg, hasher: newHasher(), now: time.Now, usedSteps: map[string]uint64{}}
+	s := &Service{store: store, audit: audit, cfg: cfg, hasher: newHasher(), now: time.Now}
 	if key != "" {
 		sl, err := newSealer(key)
 		if err != nil {
@@ -360,7 +359,16 @@ func (s *Service) Login(ctx context.Context, username, password, code string) (s
 			return "", User{}, fmt.Errorf("open totp secret: %w", err)
 		}
 		step, ok := totpVerify(secret, code, now)
-		if !ok || !s.consumeStep(u.ID, step) {
+		if !ok {
+			return "", User{}, s.fail(ctx, u, now)
+		}
+		// Each code works once: the matched step must be later than the
+		// last one accepted (stored, so this holds across restarts).
+		fresh, err := s.store.ConsumeAdminTOTPStep(ctx, u.ID, step)
+		if err != nil {
+			return "", User{}, err
+		}
+		if !fresh {
 			return "", User{}, s.fail(ctx, u, now)
 		}
 	}
@@ -377,18 +385,6 @@ func (s *Service) Login(ctx context.Context, username, password, code string) (s
 	_, _ = s.store.DeleteExpiredAdminSessions(ctx, now)
 	u.LastLoginAt = &now
 	return token, u.User, s.audit.Record(ctx, u.Username, "admin.login", "", map[string]any{"mfa": u.TOTPSecret != nil})
-}
-
-// consumeStep records step as used for userID, refusing it if that step or
-// a later one was already accepted (a replayed or older code).
-func (s *Service) consumeStep(userID string, step uint64) bool {
-	s.stepsMu.Lock()
-	defer s.stepsMu.Unlock()
-	if last, seen := s.usedSteps[userID]; seen && step <= last {
-		return false
-	}
-	s.usedSteps[userID] = step
-	return true
 }
 
 func (s *Service) fail(ctx context.Context, u StoredUser, now time.Time) error {

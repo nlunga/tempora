@@ -265,3 +265,81 @@ func TestLockoutUnderParallelFailures(t *testing.T) {
 		t.Fatalf("after %d parallel failures the account is not locked: %v", attempts, err)
 	}
 }
+
+// A used code stays used after a restart: the accepted step is stored in
+// the database, not in the service (security review L-2 residual).
+func TestMFACodeNotReplayableAfterRestart(t *testing.T) {
+	svc, env, _ := setup(t)
+	ctx := context.Background()
+	_, _ = svc.CreateUser(ctx, "cli", "alice", "correct horse battery", admin.RoleAdmin)
+	secret, _, err := svc.EnableMFA(ctx, "cli", "alice", "Tempora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := admin.TOTPCodeForTest(t, secret, env.Clock.Now())
+	if _, _, err := svc.Login(ctx, "alice", "correct horse battery", code); err != nil {
+		t.Fatalf("valid code: %v", err)
+	}
+
+	// A new service over the same database, as after an API restart.
+	restarted, err := admin.New(env.Store, audit.New(env.Store), admin.DefaultConfig, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted = restarted.WithClock(env.Clock.Now)
+	if _, _, err := restarted.Login(ctx, "alice", "correct horse battery", code); !errors.Is(err, admin.ErrInvalidCredentials) {
+		t.Fatalf("code replayed after restart: %v", err)
+	}
+	env.Clock.Advance(30 * time.Second)
+	next := admin.TOTPCodeForTest(t, secret, env.Clock.Now())
+	if _, _, err := restarted.Login(ctx, "alice", "correct horse battery", next); err != nil {
+		t.Fatalf("next code after restart: %v", err)
+	}
+
+	// A new secret starts afresh: the stored step is reset, so its code for
+	// the current step is accepted.
+	secret, _, err = svc.EnableMFA(ctx, "cli", "alice", "Tempora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := admin.TOTPCodeForTest(t, secret, env.Clock.Now())
+	if _, _, err := restarted.Login(ctx, "alice", "correct horse battery", fresh); err != nil {
+		t.Fatalf("first code of a new secret: %v", err)
+	}
+}
+
+// Parallel sign-ins with the same valid code: exactly one succeeds.
+func TestMFACodeSingleUseUnderParallelLogins(t *testing.T) {
+	svc, env, _ := setup(t)
+	ctx := context.Background()
+	_, _ = svc.CreateUser(ctx, "cli", "alice", "correct horse battery", admin.RoleAdmin)
+	secret, _, err := svc.EnableMFA(ctx, "cli", "alice", "Tempora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := admin.TOTPCodeForTest(t, secret, env.Clock.Now())
+	const attempts = 4 // below MaxFailures, so the refusals cannot lock the account
+	start := make(chan struct{})
+	errs := make(chan error, attempts)
+	for range attempts {
+		go func() {
+			<-start
+			_, _, err := svc.Login(ctx, "alice", "correct horse battery", code)
+			errs <- err
+		}()
+	}
+	close(start)
+	succeeded := 0
+	for range attempts {
+		err := <-errs
+		switch {
+		case err == nil:
+			succeeded++
+		case !errors.Is(err, admin.ErrInvalidCredentials):
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if succeeded != 1 {
+		t.Fatalf("%d parallel sign-ins succeeded with one code, want 1", succeeded)
+	}
+}

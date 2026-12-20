@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlunga/tempora/internal/api/admin"
 	"github.com/nlunga/tempora/internal/api/apitest"
 	"github.com/nlunga/tempora/internal/api/mailbox"
 	"github.com/nlunga/tempora/internal/api/message"
@@ -311,5 +312,39 @@ func TestDomainAvailabilityAndSettingsPersistence(t *testing.T) {
 	var n int
 	if err := env.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("foreign key violations: %d %v", n, err)
+	}
+}
+
+func TestConsumeAdminTOTPStep(t *testing.T) {
+	env := apitest.New(t)
+	now := env.Clock.Now()
+	u := admin.StoredUser{User: admin.User{ID: ids.NewTimeOrdered(now), Username: "alice", Role: admin.RoleAdmin, CreatedAt: now},
+		PasswordHash: "$argon2id$v=19$m=1,t=1,p=1$c2FsdA$aGFzaA"}
+	if err := env.Store.CreateAdminUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		step uint64
+		want bool
+	}{
+		{100, true},  // first use
+		{100, false}, // replay
+		{99, false},  // older
+		{101, true},  // later
+	} {
+		got, err := env.Store.ConsumeAdminTOTPStep(ctx, u.ID, tc.step)
+		if err != nil || got != tc.want {
+			t.Fatalf("step %d: got %v, %v; want %v", tc.step, got, err, tc.want)
+		}
+	}
+	// Changing the secret resets the record.
+	if err := env.Store.UpdateAdminTOTP(ctx, u.ID, []byte("sealed"), now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := env.Store.ConsumeAdminTOTPStep(ctx, u.ID, 50); err != nil || !got {
+		t.Fatalf("after a new secret: %v, %v", got, err)
+	}
+	if _, err := env.Store.ConsumeAdminTOTPStep(ctx, "missing", 1); !errors.Is(err, admin.ErrNotFound) {
+		t.Fatalf("unknown account: %v", err)
 	}
 }

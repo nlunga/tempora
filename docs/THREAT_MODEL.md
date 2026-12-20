@@ -75,6 +75,5 @@ Known limits that the controls above do not remove:
 | Attachments are not virus-scanned | No scanner is bundled | Always downloaded, never rendered; the viewer warns about executable types |
 | Whoever holds the mailbox cookie reads the inbox | It is a bearer credential by design: no account exists to tie it to | `HttpOnly`, `Secure`, `SameSite=Strict`, expires with the mailbox, never in URLs or logs |
 | Single host | The core database, backups and mail queue share one server by default | Copy backups off the host ([BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md)) |
-| Authenticator code replay after a restart | Used codes are remembered in memory, so a code from the 90 s before an API restart could be accepted once more | Password still required, lockout, rate limits, network allowlist |
 | Host compromise | Root on the host can read secrets and data | Harden the host: SSH keys only, firewall, updates ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 | Abuse of the receiving domains | Anyone can create an address | Per-client limits, generation switch, per-domain disable and stop-mail |
