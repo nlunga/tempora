@@ -308,9 +308,9 @@ describe('site', () => {
     expect(document.title).toBe('Privacy policy — Tempora')
   })
 
-  it('renders a 404 page for unknown paths', () => {
+  it('renders a 404 page for unknown paths', async () => {
     window.history.replaceState(null, '', '/nope')
     render(<App />)
-    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy()
   })
 })

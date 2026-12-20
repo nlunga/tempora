@@ -56,7 +56,11 @@ http://:8079 {
 		header @html Cache-Control "no-cache"
 
 		try_files {path} /index.html
-		file_server
+		# The build writes .br and .gz copies of text assets; serve those
+		# instead of compressing on every request.
+		file_server {
+			precompressed br gzip
+		}
 	}
 }
 
