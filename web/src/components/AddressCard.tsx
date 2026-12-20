@@ -224,9 +224,12 @@ export function AddressCard({ mb, domains, live, newMail, onSelect, onRefresh, r
         <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <p
             ref={addressRef}
-            className="font-mono text-[clamp(1.15rem,4.2vw,1.9rem)] leading-tight font-semibold tracking-tight break-all text-fg selection:bg-accent-300/60"
+            className="font-mono text-[clamp(1.15rem,4.2vw,1.9rem)] leading-tight font-semibold tracking-tight wrap-anywhere text-fg selection:bg-accent-300/60"
           >
-            {m.address}
+            {/* On narrow screens wrap after the @ rather than mid-word. */}
+            {m.address.slice(0, m.address.indexOf('@') + 1)}
+            <wbr />
+            {m.address.slice(m.address.indexOf('@') + 1)}
           </p>
           <div className="flex shrink-0 items-center gap-2">
             <button className="btn btn-primary min-w-28" onClick={() => void copy()} aria-live="polite">

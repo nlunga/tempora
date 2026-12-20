@@ -1,0 +1,58 @@
+# Design and accessibility review (PART 20), 2026-12-20T10:58Z
+# Isolated e2e stack (tests/e2e/stack.sh), Chromium via Playwright, axe-core 4.14.1 (WCAG 2.0/2.1 A and AA rules)
+# Widths 360, 390, 768, 1024, 1440 (dark theme), 1920; pages: home with a received message, message view, docs, privacy, admin sign-in, 404
+# 'overflow' = document scroll width minus viewport width (0 = no horizontal scroll)
+
+== Before fixes (commit a57c0e2)
+color-contrast (serious): --tm-fg-subtle #73737f = 4.49:1 on canvas #fafafd and 4.27:1 on the selected-row tint #f6f3fe (need 4.5:1);
+  footer line, timestamps, snippets, docs source line; every light page at every width
+360px: address wrapped mid-domain ("...alpha.e2e.tes" / "t")
+
+== After fixes
+home@360 overflow=0
+message@360 overflow=0
+docs@360 overflow=0
+privacy@360 overflow=0
+admin@360 overflow=0
+notfound@360 overflow=0
+home@390 overflow=0
+message@390 overflow=0
+docs@390 overflow=0
+privacy@390 overflow=0
+admin@390 overflow=0
+notfound@390 overflow=0
+home@768 overflow=0
+message@768 overflow=0
+docs@768 overflow=0
+privacy@768 overflow=0
+admin@768 overflow=0
+notfound@768 overflow=0
+home@1024 overflow=0
+message@1024 overflow=0
+docs@1024 overflow=0
+privacy@1024 overflow=0
+admin@1024 overflow=0
+notfound@1024 overflow=0
+home@1440 overflow=0
+message@1440 overflow=0
+docs@1440 overflow=0
+privacy@1440 overflow=0
+admin@1440 overflow=0
+notfound@1440 overflow=0
+home@1920 overflow=0
+message@1920 overflow=0
+docs@1920 overflow=0
+privacy@1920 overflow=0
+admin@1920 overflow=0
+notfound@1920 overflow=0
+first tab stop: {"tag":"A","name":"Skip to content","visible":true,"ring":true}
+tab stops: Skip to content | Tempora home | Home | Features | How it works | FAQ | Docs | Light theme | Match system theme | Dark theme | Copy | Show QR code | Extend | Refresh inbox | Any domain@alpha.e2e.test@beta | New address | Delete this address | INPUT | Sorted newest first. Change or | Read the privacy policy | How long does an address last? | Can someone else read my messa | Can I send email from Tempora? | Why does some email not arrive | Is Tempora anonymous?+ | What should I not use it for?+ | Privacy policy | Terms of service | Report abuse | Documentation | Skip to contentTemporaHomeFeat | Skip to content | Tempora home | Home | Features | How it works | FAQ | Docs | Light theme | Match system theme
+tab stops without visible focus indicator: [ 'Skip to contentTemporaHomeFeat' ]
+
+AXE VIOLATIONS (WCAG 2.1 A/AA):
+none
+
+== Address wrapping after the fix (text content unchanged)
+360 bhwxj2bxpcbt@alpha.e2e.test -> lines: "bhwxj2bxpcbt@" / "alpha.e2e.test"
+
+Note: the first scan of the message view ran during its fade-in and reported washed-out colours; scanning after the 800 ms settle (as here) reports none. Animations honour prefers-reduced-motion.
