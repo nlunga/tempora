@@ -208,7 +208,7 @@ Privileged configuration changes.
 - **Indexes:** (`created_at` DESC).
 - **Retention:** kept permanently for now; a configurable retention arrives with the admin interface (Phase 8).
 
-### `admin_users` (migration 00005)
+### `admin_users` (migrations 00005, 00007)
 
 Administrator accounts, created only with the CLI.
 
@@ -219,6 +219,7 @@ Administrator accounts, created only with the CLI.
 | `role` | `admin` or `viewer` |
 | `password_hash` | argon2id PHC string; never logged or returned |
 | `totp_secret` | MFA secret encrypted with AES-256-GCM under a key derived from `TEMPORA_ADMIN_KEY` (the user ID is bound as associated data); `NULL` without MFA |
+| `totp_last_step` | Last accepted TOTP time step (migration 00007); a sign-in needs a later step, set by one conditional `UPDATE`, so each code works once, across restarts and parallel sign-ins. Reset to `NULL` when the secret changes |
 | `failed_attempts`, `locked_until` | Lockout state (5 failures → 15 minutes) |
 | `last_login_at`, `created_at`, `updated_at` | epoch ms |
 
@@ -244,7 +245,7 @@ Each database has its own numbered, embedded SQL migrations, applied with
 
 | Database | Directory | Current version |
 |---|---|---|
-| Core (`tempora-api`) | `internal/api/store/sqlite/migrations/` | 6 |
+| Core (`tempora-api`) | `internal/api/store/sqlite/migrations/` | 7 |
 | Queue (`tempora-mailer`) | `internal/mailer/queue/migrations/` | 3 |
 
 **Applying.** Both services apply pending migrations at startup, before

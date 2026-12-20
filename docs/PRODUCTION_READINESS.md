@@ -277,8 +277,6 @@ tested. Exact instructions are in [DEPLOYMENT.md](DEPLOYMENT.md).
 - Benchmarks are from Docker Desktop on macOS, not a Linux VPS; SMTP
   through Docker Desktop's port forwarder stalled some connections at the
   1gb process limit, which was not reproduced inside the Docker network.
-- Used TOTP codes are remembered in memory, so one replay is possible
-  immediately after a restart.
 - Two accepted busybox CVE exceptions in `.trivyignore.yaml` expire on
   2027-01-19; CI fails after that date until the images are rebuilt with
   the fixed packages or the exceptions are re-reviewed.
