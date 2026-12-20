@@ -1,0 +1,25 @@
+== postgres (PostgreSQL) 17.11
+== core: migrations up
+== core: prepare store queries
+   57 statements prepared
+== core: data round trip
+roundtrip ok
+== core: migrations down
+== queue: migrations up
+== queue: prepare queries
+   13 statements prepared
+== queue: migrations down
+== all checks passed
+
+== postgres (PostgreSQL) 16.15
+== core: migrations up
+== core: prepare store queries
+   57 statements prepared
+== core: data round trip
+roundtrip ok
+== core: migrations down
+== queue: migrations up
+== queue: prepare queries
+   13 statements prepared
+== queue: migrations down
+== all checks passed

@@ -1,0 +1,10 @@
+8403693d86e6   tempora/web:dev                                       "caddy run --config …"   2               4.1kB     About a minute ago   Up About a minute (healthy)   tempora-load-web-1
+77bd19057998   tempora/api:dev                                       "/usr/local/bin/temp…"   2               12.3kB    About a minute ago   Up About a minute (healthy)   tempora-load-api-1
+e9881644938b   tempora/mailer:dev                                    "/usr/local/bin/temp…"   1               12.3kB    About a minute ago   Up About a minute (healthy)   tempora-load-mailer-1
+c11e1f3d137e   tempora/postfix:dev                                   "/usr/local/bin/entr…"   1               49.2kB    About a minute ago   Up About a minute (healthy)   tempora-load-postfix-1
+tempora-load_api_data                                              1         21.61MB
+tempora-load_mailer_data                                           1         4.87MB
+tempora-load_postfix_spool                                         1         33B
+tempora-load_caddy_data                                            1         143B
+tempora-load_api_backups                                           1         176.1kB
+tempora-load_caddy_config                                          1         3.017kB

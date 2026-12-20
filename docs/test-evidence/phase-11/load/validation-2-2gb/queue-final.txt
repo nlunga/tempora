@@ -1,0 +1,6 @@
+queued      0
+processing  0
+retry       0
+delivered   1000
+dropped     0
+failed      0

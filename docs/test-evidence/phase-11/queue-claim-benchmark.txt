@@ -1,0 +1,9 @@
+go test -run '^$' -bench ClaimBacklog -benchtime 3000x -count 3 ./internal/mailer/queue/  (go1.26.12, Apple M3 Pro)
+with queue migration 00003 (state, next_attempt_at, id):
+BenchmarkClaimBacklog-11    	    3000	     84767 ns/op
+BenchmarkClaimBacklog-11    	    3000	     84920 ns/op
+BenchmarkClaimBacklog-11    	    3000	     88839 ns/op
+without migration 00003 (state, next_attempt_at):
+BenchmarkClaimBacklog-11    	    3000	   1215612 ns/op
+BenchmarkClaimBacklog-11    	    3000	   1229990 ns/op
+BenchmarkClaimBacklog-11    	    3000	   1199831 ns/op

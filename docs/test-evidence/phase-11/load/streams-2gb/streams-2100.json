@@ -1,0 +1,11 @@
+{
+  "streams": 2100,
+  "opened": 2000,
+  "refused_429": 100,
+  "failed": 0,
+  "dropped_before_end": 0,
+  "events": 0,
+  "open_seconds": 10.524047005,
+  "hold_seconds": 60,
+  "source_addresses": "198.18.0.0/15, one per stream"
+}
