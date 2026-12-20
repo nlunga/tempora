@@ -1,0 +1,32 @@
+# Production-mode HTTPS verification (Phase 13), 2026-12-20
+# Throwaway stack (tests/e2e/stack.sh, project tempora-tls) with the production settings that every other test turns off:
+#   TEMPORA_SITE_ADDRESS=localhost (Caddy automatic HTTPS; a local CA stands in for Let's Encrypt, which needs public DNS)
+#   TEMPORA_PREVIEW_SITE_ADDRESS=https://preview.localhost:8090 (separate TLS origin)
+#   TEMPORA_COOKIE_SECURE=true (__Host- cookies)
+# Host ports: HTTP 8688, HTTPS 8743, preview 8689. The redirect names port 443 because Caddy redirects to its
+# standard HTTPS port; production publishes 443. Browser: Chromium (Playwright), certificate errors ignored (local CA).
+# Not covered here: a publicly trusted certificate (Let's Encrypt), a separate registrable domain for the preview.
+
+== HTTP redirects to HTTPS
+308 -> https://localhost/
+== TLS certificate (Caddy local CA)
+issuer=CN=Caddy Local Authority - ECC Intermediate subject= X509v3 Subject Alternative Name: critical     DNS:localhost 
+== HTTPS response headers
+content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src https://preview.localhost:8689; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'
+cross-origin-opener-policy: same-origin
+referrer-policy: no-referrer
+strict-transport-security: max-age=31536000; includeSubDomains
+x-content-type-options: nosniff
+x-frame-options: DENY
+== HTTP/2 negotiated
+2
+== preview origin over TLS (no ticket)
+404
+== browser flow
+mailbox cookie: __Host-tm_p5b… secure=true httpOnly=true sameSite=Strict path=/ domain=localhost | other cookies: 0
+preview iframe origin: https://preview.localhost:8689 | sandbox: "allow-popups allow-popups-to-escape-sandbox"
+script in email ran: false
+remote image in preview before consent: null
+preview ticket reused: 404 (expect 404/410: single use)
+page console errors: none
+== stack down
