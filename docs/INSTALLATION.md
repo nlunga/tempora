@@ -94,6 +94,54 @@ make down                     # stop; data volumes are kept
 docker compose down -v        # stop and delete all data (mailboxes, messages, backups)
 ```
 
+## Automated server setup
+
+`setup.sh` in the project root automates the server preparation in
+[DEPLOYMENT.md](DEPLOYMENT.md) on Ubuntu 22.04/24.04 and Debian 11–13
+(Fedora, RHEL, Rocky and AlmaLinux on a best-effort basis). Run it as root
+or with sudo; it is safe to run again, and never overwrites an existing
+`.env` or secret file.
+
+```sh
+git clone https://github.com/nlunga/tempora.git /opt/tempora
+cd /opt/tempora
+sudo ./setup.sh --check       # report what is missing; change nothing
+sudo ./setup.sh               # install, prepare, start when .env is ready
+```
+
+It:
+
+1. Checks that the checkout is in `/opt/tempora` (`--install-dir` to
+   change it). If it is elsewhere, it offers to copy it there
+   (`--relocate` does so without asking) and continues from the copy.
+2. Checks the distribution, CPU architecture, memory (1 GB minimum, 2 GB
+   recommended), swap, CPU cores and free disk space, and picks the
+   `1gb`/`2gb`/`4gb` profile from the memory (`--profile` to override).
+3. Checks Docker 24+, Compose v2.20+, buildx and the Docker service, plus
+   git, make, curl, netcat, dig, ss and CA certificates; that the
+   registries the image builds download from are reachable; and that
+   ports 25, 80, 443 and 8090 are free.
+4. Installs what is missing, Docker from Docker's own repository (the
+   distribution's older packages are removed first), creates the
+   unprivileged `tempora` user with your SSH keys and docker group
+   membership, and adds a 2 GB swap file on servers with less than 2 GB of
+   memory. With `--firewall` it also configures `ufw` (your SSH port, 25,
+   80 and 443); this is off by default.
+5. Creates `.env` (mode 600) and the secrets, owned by `tempora`.
+6. Refuses to start until the production values in `.env` are no longer
+   the examples and the preview site is on a different registrable domain,
+   and warns about missing DNS records. Edit `.env` and run it again.
+7. Runs `make up`, waits for all four services to become healthy and runs
+   the smoke test against `TEMPORA_APP_ORIGIN`.
+
+Then create the first administrator as below. `./setup.sh --mode local`
+checks a development machine instead (any directory, no user, swap or
+firewall changes); `./setup.sh --help` lists every option.
+
+The start step has not yet been run on a real server; the checks,
+installation and configuration steps were tested in fresh Ubuntu 24.04
+and Debian 12 containers.
+
 ## Server install (summary)
 
 On a prepared server (Docker installed, DNS and firewall set up as in
