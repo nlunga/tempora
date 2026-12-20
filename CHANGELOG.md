@@ -22,6 +22,12 @@ What each phase verified is recorded in [CHECKLIST.md](CHECKLIST.md).
   secret. An empty secret file means "no previous key".
 
 ### Fixed
+- A fresh install from `.env.example` did not start: its
+  `TEMPORA_MX_HOSTNAME=localhost` became the expected MX target, which the
+  API rejects (`invalid domain name "localhost"`). The example now uses
+  `mx.tempora.example.com`, and CI starts from `.env.example` so the
+  example is exercised on every run. Found by following INSTALLATION.md in
+  a fresh clone.
 - The inbox list overflowed its card on phones: long snippets widened the
   list, pushing the sort button and *Clear inbox* out of view. Found in the
   documentation screenshots; an end-to-end check now covers it.

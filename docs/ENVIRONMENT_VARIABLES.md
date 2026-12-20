@@ -130,7 +130,7 @@ this from one `.env` entry each.
 
 | Variable | Default | Description |
 |---|---|---|
-| `TEMPORA_MX_HOSTNAME` | `localhost` | SMTP hostname (banner/HELO). Must match your MX target. |
+| `TEMPORA_MX_HOSTNAME` | `localhost` | SMTP hostname (banner/HELO). Must match your MX target. With compose it also becomes `TEMPORA_DOMAIN_EXPECTED_MX` unless that is set, so set a full domain name: the API refuses to start with `TEMPORA_DOMAIN_EXPECTED_MX: invalid domain name "localhost"`. |
 | `TEMPORA_MAILER_HOST` | `mailer` | Host name of tempora-mailer on the `mail` network. |
 | `TEMPORA_SMTP_TLS_DIR` (compose) | `./secrets/smtp-tls` | Host directory mounted at `/etc/postfix/tls`. When it contains `fullchain.pem` and `privkey.pem`, Postfix offers STARTTLS (TLS 1.2+, strong ciphers, opportunistic); otherwise STARTTLS is off. |
 | `TEMPORA_SMTP_LIMIT_EXCEPTIONS` | — | Networks (CIDR, space or comma separated) exempt from Postfix's per-client limits: 10 concurrent connections, 30 connections, 60 messages and 120 recipients per minute. Use for a trusted relay or a load-test generator; never for the open internet in production. |

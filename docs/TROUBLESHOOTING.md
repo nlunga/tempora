@@ -23,6 +23,7 @@ the cause without a shell.
 | `bind source path does not exist: …/secrets/mailbox_previous_key` | Upgraded from a release before key rotation was wired into compose | `make secrets` (creates the missing empty file, keeps the others), then `make up` |
 | Compose refuses to start because `secrets/admin_key` is missing | Upgraded from a release before Phase 8 | `make secrets` |
 | `tempora-api: invalid configuration:` followed by lines such as `TEMPORA_MAILBOX_LIFETIME: 1m0s is outside the allowed range [5m0s, 168h0m0s]` | A value in `.env` is malformed or out of range | Fix the named variable ([ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md)) and `make up` again |
+| `TEMPORA_DOMAIN_EXPECTED_MX: invalid domain name "localhost"` | `TEMPORA_MX_HOSTNAME` is `localhost` (the example file before Phase 12 shipped it) | Set it to a full domain name such as `mx.tempora.example.com` |
 | `TEMPORA_MAILBOX_KEY (or TEMPORA_MAILBOX_KEY_FILE) is required` | Secrets not generated | `make secrets` |
 | `TEMPORA_SMTP_PROCESS_LIMIT must be between 5 and 500` or `invalid TEMPORA_SMTP_PROCESS_LIMIT` from postfix | Invalid process limit | Correct it in `.env` or the profile |
 | A service stays `starting` or `unhealthy` | It depends on another that is not ready, or it crashes on start | `docker compose logs <service>`; `web` waits for a healthy `api` |
