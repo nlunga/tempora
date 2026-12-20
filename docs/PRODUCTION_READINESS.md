@@ -106,7 +106,7 @@ Run on the final Phase 13 code (macOS host, Docker Desktop):
 | Go: `go test -race ./...` (229 test functions, 41 packages) | Passed |
 | Go: `go vet`, golangci-lint v2.16.0 (incl. gosec, depguard) | 0 issues |
 | Go: govulncheck | No vulnerabilities found |
-| Frontend: typecheck, oxlint, Vitest (51 tests), build, `npm audit` | Passed; 2 accepted lint warnings; 0 vulnerabilities |
+| Frontend: typecheck, oxlint, Vitest (52 tests), build, `npm audit` | Passed; 2 accepted lint warnings; 0 vulnerabilities |
 | End-to-end: Playwright, 22 tests on a 2-CPU stack (`CI=1 E2E_CPUSET=0,1`) | 22 passed |
 | Smoke test on the development stack | 20 ok |
 | PostgreSQL statement check (`tests/postgres/check.sh`) | 70 statements prepared, all checks passed |
