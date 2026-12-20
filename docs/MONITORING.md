@@ -1,4 +1,4 @@
-# Monitoring, alerts and backups
+# Monitoring and alerts
 
 Tempora monitors itself without extra infrastructure. The core API
 collects figures from its own database, process and disk, plus the
@@ -105,56 +105,58 @@ They are never published through Caddy. Metric names start with
 `tempora_mailer_delivery_seconds` (histogram) and
 `tempora_api_live_streams`.
 
-## Backups
-
-The API copies the core database with SQLite `VACUUM INTO`. The result is
-a consistent, compacted snapshot taken while the service keeps running.
-
-- **Schedule:** every `TEMPORA_BACKUP_INTERVAL` (default `24h`; `0`
-  disables it, otherwise at least `1h`). One is also taken at startup when
-  the last success is older than the interval.
-- **Location:** `TEMPORA_BACKUP_DIR` (`/backups`, the `api_backups` volume
-  in Docker). Files are named `tempora-<UTC time>.db`, written as
-  `.partial`, fsynced and renamed. The newest `TEMPORA_BACKUP_KEEP`
-  (default 7) are kept.
-- **Safety:** a backup is refused when free space is below the database
-  size plus 10% and 16 MiB. Only one backup runs at a time.
-- **On demand:** *Back up now* on the console overview, or
-  `tempora-api backup run`. Both are audited as `backup.run`; scheduled
-  runs are not. `tempora-api backup status` shows the state.
-
-The mailer's queue database is not backed up. It only holds mail in
-transit, which Postfix retries if it is lost.
-
-**Backups stay on the same host.** Copy them elsewhere regularly, for
-example:
+To check them by hand, from a container on the `core` network (the
+project name is `tempora`, so the network is `tempora_core`):
 
 ```sh
-docker run --rm -v tempora_api_backups:/b:ro -v "$PWD":/out alpine \
-  sh -c 'cp "$(ls -1t /b/tempora-*.db | head -1)" /out/'
+docker run --rm --network tempora_core curlimages/curl:8.11.1 -s \
+  -H "Authorization: Bearer $(cat secrets/internal_token)" -H "X-Tempora-Contract: 1" \
+  http://api:8081/internal/v1/metrics | head
 ```
 
-### Restoring
+A Prometheus server must run on the same host and join that network. An
+example scrape configuration (Prometheus 3, which supports custom
+headers); **this configuration has not been tested with Prometheus**, only
+the endpoints above:
 
-1. `docker compose stop api mailer`. Postfix keeps queuing incoming mail.
-2. Copy the chosen backup over the database in the `api_data` volume as
-   `tempora.db`, and delete any `tempora.db-wal` and `tempora.db-shm`
-   beside it.
-3. `docker compose start api mailer`. Migrations run if the backup is from
-   an older version. Mailboxes created after the backup no longer exist,
-   and mail for them is rejected as unknown.
+```yaml
+scrape_configs:
+  - job_name: tempora
+    authorization:
+      credentials_file: /run/secrets/internal_token
+    http_headers:
+      X-Tempora-Contract:
+        values: ["1"]
+    static_configs:
+      - targets: ["api:8081", "mailer:8082"]
+    metrics_path: /internal/v1/metrics
+```
 
-Attachment files live in the `api_data` volume next to the database and
-are not part of the database backup. Downloading an attachment whose
-file is missing answers "Attachment not found", and files left without a
-database row are removed by the retention worker. A full disaster-recovery copy should
-include the `api_data` volume.
+## Configuring monitoring
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `TEMPORA_ALERT_INTERVAL` | `1m` | How often alert rules are evaluated |
+| `TEMPORA_ALERT_WEBHOOK_URL` | — | Where firing and resolved alerts are posted |
+| `TEMPORA_ALERT_*` thresholds | see the table above | When each rule fires |
+| `TEMPORA_MAILER_STATUS_URL` | `http://mailer:8082/internal/v1/status` in compose | The mailer status the API reads; empty disables mail-flow monitoring |
+
+For uptime monitoring from outside, poll `https://<site>/api/v1/ready`
+(200 when the database and migrations are ready, 503 otherwise) and check
+that TCP port 25 answers with `220`. Architecture:
+[diagrams/monitoring-architecture.md](diagrams/monitoring-architecture.md).
+
+## Backups
+
+The console shows the state of the built-in database backups and the
+`backup.failed` and `backup.stale` alerts watch them. What is backed up,
+full backups and restores are in [BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md).
 
 ## Limitations
 
 - Counters are per process and in memory. Long-term history needs an
   external Prometheus scraping the endpoints above.
 - There is one alert channel (the webhook) and no escalation or silencing.
-- Authenticator codes are accepted again within their 30-second window;
-  replay within that window is not tracked.
+- Used authenticator codes are remembered in memory, so right after an API
+  restart a code from the previous 90 seconds could be accepted once more.
 - Backups and the database share a host and disk until you copy them off.

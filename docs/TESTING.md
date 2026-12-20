@@ -13,6 +13,7 @@ benchmarks per deployment profile are in [BENCHMARKS.md](BENCHMARKS.md).
 | End-to-end browser tests | `tests/e2e` (Playwright) | `make e2e` | Docker, Node, built images |
 | Load, throughput and recovery | `tests/load` (k6, `smtpload`, `ssehold`) | `make load` | Docker, Go |
 | PostgreSQL schema and query compatibility | `tests/postgres` | `sh tests/postgres/check.sh` | Docker, Python 3 |
+| Documentation screenshots (not a test; real captures for the manuals) | `tests/e2e/docs` | `sh tests/e2e/docs/capture.sh` | Docker, Node, built images |
 
 The DAST scan (OWASP ZAP baseline) and container and configuration scans
 (Trivy) are described in [SECURITY.md](SECURITY.md#security-tooling).

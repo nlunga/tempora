@@ -1,7 +1,7 @@
 # Tempora SMTP edge (Component C). Receive-only Postfix: it never relays
 # and never sends outbound mail. Domains and recipients are validated live
 # against tempora-mailer (socketmap), sizes by its policy service, and
-# accepted mail is handed to it over LMTP. See docs/EMAIL_PIPELINE.md.
+# accepted mail is handed to it over LMTP. See docs/EMAIL_INFRASTRUCTURE.md.
 ARG ALPINE_VERSION=3.25
 FROM alpine:${ALPINE_VERSION}
 

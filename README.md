@@ -4,11 +4,13 @@ Tempora is a privacy-first disposable email platform: visit the site, get an
 instant temporary address, and receive genuine email in a live inbox that
 expires automatically.
 
-> **Status: under active development (Phase 7 of 13 complete).**
-> The secure mailbox API, real email reception, the public web app and
-> isolated HTML email previews are in place. Administration, hardening and
-> production deployment are still to come. See
+> **Status: Phase 12 of 13 (documentation).** Mailboxes, real email
+> reception on multiple domains, the web app, isolated HTML previews,
+> administration and monitoring, security hardening, tests and benchmarks
+> are in place. It has not yet been deployed to a public server. See
 > [CHECKLIST.md](CHECKLIST.md) for exactly what is implemented and verified.
+
+![The Tempora inbox](docs/screenshots/04-inbox.png)
 
 ## Architecture at a glance
 
@@ -41,8 +43,9 @@ Create the first administrator, then sign in at `/admin`:
 make admin ARGS="users add alice --role=admin"   # prints a generated password once
 ```
 
-Upgrading an existing checkout: run `make secrets` once to add
-`secrets/admin_key` (existing secrets are kept).
+Upgrading an existing checkout: run `make secrets` once; it adds any
+secret file a newer version needs and keeps existing ones (see
+[CHANGELOG.md](CHANGELOG.md)).
 
 Defaults publish ports 80, 443 and 25. To avoid clashes locally, set e.g.
 `TEMPORA_HTTP_PORT=8088` and `TEMPORA_SMTP_PORT=2525` in `.env`, then run
@@ -70,25 +73,17 @@ CI (`.github/workflows/ci.yml`) runs formatting, linting, race-enabled tests,
 
 ## Documentation
 
-| Document | Contents |
+Start at the [documentation index](docs/README.md). The most used:
+
+| Document | For |
 |---|---|
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, networks, boundaries, security model |
-| [API_REFERENCE.md](docs/API_REFERENCE.md) | Public and administration API (spec: [api/openapi.yaml](api/openapi.yaml)) |
-| [DATABASE.md](docs/DATABASE.md) | Schema, indexes, retention |
-| [EMAIL_PIPELINE.md](docs/EMAIL_PIPELINE.md) | Receiving mail: guarantees, limits, queue operations, recovery |
-| [SECURITY.md](docs/SECURITY.md) | Threat model, controls, privacy, secure deployment checklist, security tooling |
-| [SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Phase 9 security review: classified findings, fixes, tool results |
-| [TESTING.md](docs/TESTING.md) | Test layers and how to run unit, end-to-end and load tests |
-| [TEST_REPORT.md](docs/TEST_REPORT.md) | Phase 10 results: end-to-end, security, recovery and load measurements |
-| [BENCHMARKS.md](docs/BENCHMARKS.md) | Phase 11 measurements per deployment profile (1gb, 2gb, 4gb), optimisations and profile sizing |
-| [POSTGRESQL_MIGRATION.md](docs/POSTGRESQL_MIGRATION.md) | What is verified about PostgreSQL compatibility (not supported today) and the migration procedure |
-| [EMAIL_PREVIEW_SECURITY.md](docs/EMAIL_PREVIEW_SECURITY.md) | HTML email isolation: preview origin, tickets, sanitiser, CSP, sandbox |
-| [ADMIN_MANUAL.md](docs/ADMIN_MANUAL.md) | Administrator accounts, MFA, the `/admin` console, runtime settings, emergency procedures |
-| [MONITORING.md](docs/MONITORING.md) | Metrics, alerts and webhook, Prometheus endpoints, backups and restore |
-| [DOMAINS.md](docs/DOMAINS.md) | Managing receiving domains, rotation, health |
-| [DNS_SETUP.md](docs/DNS_SETUP.md) | DNS records per domain; inbound vs outbound requirements |
-| [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Every configuration option |
-| [CHECKLIST.md](CHECKLIST.md) | Implementation progress |
+| [INSTALLATION.md](docs/INSTALLATION.md) | Trying it locally, installing on a server |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md) | A complete production deployment on a VPS |
+| [USER_MANUAL.md](docs/USER_MANUAL.md) | Using the site |
+| [ADMIN_MANUAL.md](docs/ADMIN_MANUAL.md) | Running it day to day |
+| [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | When something goes wrong |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) and [diagrams](docs/diagrams/README.md) | How it works |
+| [CHANGELOG.md](CHANGELOG.md) | What changed, and upgrade steps |
 
 ## Repository layout
 
