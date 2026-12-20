@@ -1,0 +1,18 @@
+# Alert webhook verification (Phase 13), 2026-12-20
+# Throwaway stack (tests/e2e/stack.sh, project tempora-mon) with TEMPORA_ALERT_WEBHOOK_URL pointing to a
+# 15-line Python receiver on the stack's internal network and TEMPORA_ALERT_INTERVAL=10s.
+# Procedure: start; stop the mailer container; start it again. Receiver output and api log lines below.
+
+== stack up
+== webhook after start (expect nothing firing):
+== stop mailer at 11:00:00
+== webhook after mailer stopped:
+   11:00:10 application/json {"alert":{"id":"mailer.unreachable","severity":"critical","summary":"The mail service cannot be reached; mail flow cannot be monitored.","since":"2026-12-20T11:00:10.531178679Z"},"at":"2026-12-20T11:00:10.531178679Z","source":"tempora","status":"firing"}
+== start mailer at 11:00:32
+== webhook after mailer restarted:
+   11:00:10 application/json {"alert":{"id":"mailer.unreachable","severity":"critical","summary":"The mail service cannot be reached; mail flow cannot be monitored.","since":"2026-12-20T11:00:10.531178679Z"},"at":"2026-12-20T11:00:10.531178679Z","source":"tempora","status":"firing"}
+   11:00:40 application/json {"alert":{"id":"mailer.unreachable","severity":"critical","summary":"The mail service cannot be reached; mail flow cannot be monitored.","since":"2026-12-20T11:00:10.531178679Z"},"at":"2026-12-20T11:00:40.544466721Z","source":"tempora","status":"resolved"}
+== api log lines about alerts:
+{"time":"2026-12-20T11:00:10.531239013Z","level":"ERROR","msg":"alert firing","service":"tempora-api","component":"alerts","alert":"mailer.unreachable","severity":"critical","summary":"The mail service cannot be reached;
+{"time":"2026-12-20T11:00:40.545717679Z","level":"INFO","msg":"alert resolved","service":"tempora-api","component":"alerts","alert":"mailer.unreachable","severity":"critical","summary":"The mail service cannot be reached
+== stack down

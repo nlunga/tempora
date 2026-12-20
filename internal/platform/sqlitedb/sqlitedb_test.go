@@ -2,6 +2,7 @@ package sqlitedb
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -50,6 +51,24 @@ func TestMigrateAndStatus(t *testing.T) {
 	// Re-running is a no-op.
 	if _, err := db.Migrate(ctx, testMigrations); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An older release must not start against a database a newer release has
+// migrated: it does not know the newer schema (rollbacks restore a backup).
+func TestMigrateRefusesNewerSchema(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	if _, err := db.Migrate(ctx, testMigrations); err != nil {
+		t.Fatal(err)
+	}
+	older := fstest.MapFS{"00001_init.sql": testMigrations["00001_init.sql"]}
+	st, err := db.Migrate(ctx, older)
+	if !errors.Is(err, ErrSchemaNewer) {
+		t.Fatalf("older migrations against a newer database: err=%v status=%+v", err, st)
+	}
+	if st.Current != 2 || st.Latest != 1 {
+		t.Fatalf("status %+v", st)
 	}
 }
 

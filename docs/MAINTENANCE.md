@@ -51,9 +51,10 @@ docker compose --env-file .env --env-file deploy/profiles/2gb.env up -d --no-bui
 make smoke
 ```
 
-**Schema changes need a restore.** Migrations only move forward, and an
-older release starts against a newer database schema without complaint
-(verified), so it would run against tables it doesn't know. If the update
+**Schema changes need a restore.** Migrations only move forward. From
+Phase 13 on, a release refuses to start on a database migrated by a newer
+one (`database schema is newer than this release …`); releases before
+Phase 13 do not check and would run against tables they don't know. If the update
 included a migration, restore the backup taken just before it, after
 switching back:
 

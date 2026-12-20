@@ -138,11 +138,31 @@ func provider(db *sql.DB, migrations fs.FS) (*goose.Provider, error) {
 	return goose.NewProvider(goose.DialectSQLite3, db, migrations)
 }
 
-// Migrate applies all pending migrations from the given filesystem.
+// ErrSchemaNewer means a newer release has migrated the database. An older
+// release does not know that schema and must not run against it: rolling
+// back across a migration means restoring the backup taken before the
+// update.
+var ErrSchemaNewer = errors.New("database schema is newer than this release")
+
+// Migrate applies all pending migrations from the given filesystem. It
+// refuses (ErrSchemaNewer) a database migrated beyond the latest of them.
 func (db *DB) Migrate(ctx context.Context, migrations fs.FS) (MigrationStatus, error) {
 	p, err := provider(db.W, migrations)
 	if err != nil {
 		return MigrationStatus{}, fmt.Errorf("load migrations: %w", err)
+	}
+	current, err := p.GetDBVersion(ctx)
+	if err != nil {
+		return MigrationStatus{}, fmt.Errorf("read schema version: %w", err)
+	}
+	var latest int64
+	if src := p.ListSources(); len(src) > 0 {
+		latest = src[len(src)-1].Version
+	}
+	if current > latest {
+		return MigrationStatus{Current: current, Latest: latest}, fmt.Errorf(
+			"%w (database at version %d, this release knows up to %d): run the newer release, or restore the backup taken before the update",
+			ErrSchemaNewer, current, latest)
 	}
 	if _, err := p.Up(ctx); err != nil {
 		return MigrationStatus{}, fmt.Errorf("apply migrations: %w", err)

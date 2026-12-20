@@ -71,7 +71,8 @@
   --tm-line-strong: oklch(0.84 0.012 290);
   --tm-fg: oklch(0.21 0.02 285);
   --tm-fg-muted: oklch(0.45 0.02 285);
-  --tm-fg-subtle: oklch(0.56 0.018 285);
+  /* 0.52: at least 4.5:1 (WCAG AA) on canvas and the selected-row tint. */
+  --tm-fg-subtle: oklch(0.52 0.018 285);
   --tm-success: oklch(0.55 0.15 155);
   --tm-warning: oklch(0.6 0.15 70);
   --tm-danger: oklch(0.55 0.2 25);

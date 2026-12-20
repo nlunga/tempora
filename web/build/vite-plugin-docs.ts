@@ -16,7 +16,15 @@ const PAGE = `${INDEX}/page/`
 export function docsPlugin(root: string): Plugin {
   let cache: DocSet | null = null
   const checkSourceLinks = process.env.TEMPORA_DOCS_CHECK_SOURCE_LINKS !== 'false'
-  const docs = () => (cache ??= renderDocs(root, { checkSourceLinks }))
+  const docs = () => {
+    try {
+      return (cache ??= renderDocs(root, { checkSourceLinks }))
+    } catch (err) {
+      // The bundler's error output can drop all but the first line.
+      console.error(String(err instanceof Error ? err.message : err))
+      throw err
+    }
+  }
   const docsDir = path.join(root, 'docs')
   const changelog = path.join(root, 'CHANGELOG.md')
 

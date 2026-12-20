@@ -434,9 +434,10 @@ docker compose --env-file .env --env-file deploy/profiles/2gb.env up -d --no-bui
 ```
 
 **If the update added a database migration, also restore the backup taken
-before the update.** An older release starts against a newer schema
-without any error (this was verified), so nothing stops it running on a
-schema it does not know. Restoring the pre-update backup loses mailboxes
+before the update.** A release from Phase 13 on refuses to start on a
+database a newer release has migrated (`database schema is newer than this
+release`); older releases start silently on a schema they do not know.
+Restoring the pre-update backup loses mailboxes
 created since the update. Check with
 `git diff <previous>..<new> --stat -- internal/api/store/sqlite/migrations internal/mailer/queue/migrations`.
 See [MAINTENANCE.md](MAINTENANCE.md#rolling-back).

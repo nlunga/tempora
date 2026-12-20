@@ -207,6 +207,20 @@ A box is ticked only when working behaviour has been verified, not when code mer
 
 ### Notes
 - Upgrade: run `make secrets` once to create the empty `secrets/mailbox_previous_key`; Compose refuses to start without it.
-- Verified: an older release starts against a newer schema without error, so rollbacks across a migration require restoring the pre-update backup (documented; not changed in code).
+- Verified: an older release starts against a newer schema without error, so rollbacks across a migration require restoring the pre-update backup (documented). Phase 13 added a startup check that refuses this.
 - The Prometheus scrape example and running behind another reverse proxy are documented but not tested.
-## Phase 13 — Final review
+## Phase 13 — Final review ✅
+- [x] Six review passes (architecture, backend, frontend, security, deployment and operations, documentation): [CODE_REVIEW.md](docs/CODE_REVIEW.md), a self-review, not an independent audit
+- [x] Backend: admin lockout race under parallel wrong passwords found and fixed (test failed before, passes 5/5 with -race after)
+- [x] Deployment: both services refuse to start on a schema migrated by a newer release (unit test and the real binary)
+- [x] Design and accessibility (PART 20): six widths (360–1920 px) × six pages; no horizontal overflow; keyboard order and focus indicators; axe-core WCAG 2.1 A/AA violations fixed (subtle-text contrast) to 0; address wrapping on small phones fixed
+- [x] Deployment verification in production mode: HTTPS (Caddy local CA), HTTP→HTTPS, HSTS, HTTP/2, `__Host-` secure cookies, TLS preview origin, sandboxed preview in a real browser
+- [x] Monitoring verification: alert webhook fires (mailer.unreachable) within 10 s and resolves after recovery
+- [x] Backup restoration re-tested on the final code
+- [x] Documentation verification: 298 links and anchors resolve; build-time docs check; rollback and troubleshooting docs updated; screenshots recaptured from the final application
+- [x] CI: ZAP findings published as annotations; the two ZAP warnings caused by serving the docs resolved (private-IP examples fixed; admin sign-in rule accepted as informational)
+- [x] Production readiness report: [PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md) (acceptance criteria with evidence, deliverables, outstanding infrastructure, limitations)
+
+### Outstanding (external infrastructure, see the readiness report)
+- VPS, public DNS and MX, reverse DNS, publicly trusted certificates, a separate registrable preview domain, alert webhook target, off-site backup copies, benchmarks on the target VPS.
+- `.trivyignore.yaml` busybox exceptions expire 2027-01-19.
