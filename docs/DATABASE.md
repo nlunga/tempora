@@ -276,10 +276,12 @@ with `-- +goose Up` and `-- +goose Down` sections:
 - Document new tables and columns in this file.
 
 **Rolling back.** Down migrations exist for tests and development; there
-is no command to run them in production. An older release starts against
-a newer schema without an error (verified), so rolling back across a
+is no command to run them in production. Since Phase 13 both services
+refuse to start on a database a newer release has migrated, with
+`database schema is newer than this release (database at version 7, this release knows up to 6)`, so rolling back across a
 migration means restoring the backup taken before the update
-([MAINTENANCE.md](MAINTENANCE.md#rolling-back)).
+([MAINTENANCE.md](MAINTENANCE.md#rolling-back)). Releases before Phase 13
+do not check and start silently on the newer schema.
 
 **Moving to PostgreSQL** is planned, not supported:
 [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) and
